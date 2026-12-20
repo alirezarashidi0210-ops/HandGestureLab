@@ -227,8 +227,7 @@ public class MainActivity extends AppCompatActivity {
     }
 
 
-    // Looks for a narrow, bright, low-saturation metallic band across the ring finger.
-    // MediaPipe landmark 13 is the ring-finger MCP joint; 14 is its PIP joint.
+    // Detect a narrow reflective band on the ring finger, not just generally bright skin.
     private boolean detectSilverRing(Bitmap bitmap, java.util.List<com.google.mediapipe.tasks.components.containers.NormalizedLandmark> landmarks) {
         if (bitmap == null || landmarks == null || landmarks.size() < 18) return false;
 
@@ -240,33 +239,33 @@ public class MainActivity extends AppCompatActivity {
         float dx = x2 - x1;
         float dy = y2 - y1;
         float length = (float) Math.sqrt(dx * dx + dy * dy);
-        if (length < 12f) return false;
+        if (length < 16f) return false;
 
-        // Estimate finger width from the spacing between ring and little-finger MCP joints.
         float x17 = landmarks.get(17).x() * bitmap.getWidth();
         float y17 = landmarks.get(17).y() * bitmap.getHeight();
-        float gapX = x1 - x17;
-        float gapY = y1 - y17;
-        float fingerWidth = (float) Math.sqrt(gapX * gapX + gapY * gapY) * 0.62f;
-        fingerWidth = Math.max(8f, Math.min(fingerWidth, length * 0.85f));
+        float spacing = (float) Math.hypot(x1 - x17, y1 - y17);
+        float fingerWidth = Math.max(7f, Math.min(spacing * 0.52f, length * 0.55f));
 
         float nx = -dy / length;
         float ny = dx / length;
-        int consecutive = 0;
-        int bestConsecutive = 0;
+        final int sections = 31;
+        final int acrossSamples = 13;
+        float[] lineBrightness = new float[sections];
+        boolean[] brightMetalBand = new boolean[sections];
 
-        // Scan several narrow cross-sections along the proximal part of the ring finger.
-        for (int section = 0; section < 9; section++) {
-            float t = 0.20f + section * 0.065f;
+        for (int section = 0; section < sections; section++) {
+            float t = 0.18f + section * 0.021f;
             float cx = x1 + dx * t;
             float cy = y1 + dy * t;
-            int silverSamples = 0;
-            int validSamples = 0;
+            int silverCount = 0;
+            int silverBrightness = 0;
+            int totalBrightness = 0;
+            int valid = 0;
 
-            for (int across = -4; across <= 4; across++) {
-                float side = across / 4f;
-                int px = Math.round(cx + nx * fingerWidth * 0.72f * side);
-                int py = Math.round(cy + ny * fingerWidth * 0.72f * side);
+            for (int across = 0; across < acrossSamples; across++) {
+                float side = (across - 6) / 6f;
+                int px = Math.round(cx + nx * fingerWidth * 0.48f * side);
+                int py = Math.round(cy + ny * fingerWidth * 0.48f * side);
                 if (px < 0 || py < 0 || px >= bitmap.getWidth() || py >= bitmap.getHeight()) continue;
 
                 int pixel = bitmap.getPixel(px, py);
@@ -275,21 +274,38 @@ public class MainActivity extends AppCompatActivity {
                 int blue = android.graphics.Color.blue(pixel);
                 int max = Math.max(red, Math.max(green, blue));
                 int min = Math.min(red, Math.min(green, blue));
+                int brightness = (red + green + blue) / 3;
 
-                // Silver is usually bright and close to neutral gray; reject strongly colored skin.
-                if (max >= 145 && min >= 95 && (max - min) <= 58) silverSamples++;
-                validSamples++;
+                totalBrightness += brightness;
+                valid++;
+                if (min >= 165 && max >= 185 && (max - min) <= 42) {
+                    silverCount++;
+                    silverBrightness += brightness;
+                }
             }
 
-            boolean metallicAcrossFinger = validSamples >= 7 && silverSamples >= 4;
-            if (metallicAcrossFinger) {
-                consecutive++;
-                bestConsecutive = Math.max(bestConsecutive, consecutive);
+            if (valid < 11) continue;
+            lineBrightness[section] = totalBrightness / (float) valid;
+            float averageSilver = silverCount == 0 ? 0f : silverBrightness / (float) silverCount;
+
+            // Require a substantial neutral-silver strip across the finger.
+            brightMetalBand[section] = silverCount >= 8 && averageSilver >= 185f;
+        }
+
+        // A real ring should form a narrow bright band with darker skin immediately beside it.
+        int bestRun = 0;
+        int run = 0;
+        for (int i = 3; i < sections - 3; i++) {
+            float adjacentBrightness = (lineBrightness[i - 3] + lineBrightness[i + 3]) * 0.5f;
+            boolean hasLocalContrast = lineBrightness[i] >= adjacentBrightness + 12f;
+            if (brightMetalBand[i] && hasLocalContrast) {
+                run++;
+                bestRun = Math.max(bestRun, run);
             } else {
-                consecutive = 0;
+                run = 0;
             }
         }
-        return bestConsecutive >= 2;
+        return bestRun >= 2;
     }
 
     @Override protected void onDestroy() {
