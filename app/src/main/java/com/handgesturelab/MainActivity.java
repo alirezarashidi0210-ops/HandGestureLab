@@ -45,6 +45,7 @@ public class MainActivity extends AppCompatActivity {
     private long lastStatsUpdate = 0L;
     private boolean lastFound = false;
     private boolean hasReportedDetectionState = false;
+    private volatile boolean detectSilverRingForStatus = false;
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
@@ -180,8 +181,12 @@ public class MainActivity extends AppCompatActivity {
                     points[i * 2] = result.landmarks().get(0).get(i).x();
                     points[i * 2 + 1] = result.landmarks().get(0).get(i).y();
                 }
-                overlay.setPoints(points, bitmap.getWidth(), bitmap.getHeight());
+                boolean ringFound = detectSilverRing(bitmap, result.landmarks().get(0));
+                detectSilverRingForStatus = ringFound;
+                if (ringFound) overlay.setPoints(points, bitmap.getWidth(), bitmap.getHeight());
+                else overlay.clear();
             } else {
+                detectSilverRingForStatus = false;
                 overlay.clear();
             }
 
@@ -196,8 +201,8 @@ public class MainActivity extends AppCompatActivity {
                 runOnUiThread(() -> {
                     if (stateChanged) {
                         statusText.setText(detectedNow
-                                ? "دست تشخیص داده شد (۲۱ نقطه)"
-                                : "دستی تشخیص داده نشد");
+                                ? (detectSilverRingForStatus ? "انگشتر شناسایی شد؛ تشخیص انگشت‌ها فعال است" : "انگشتر شناسایی نشد")
+                                : "انگشتر شناسایی نشد");
                     }
                     if (updateStats) {
                         statsText.setText("فریم بررسی‌شده: " + totalNow
@@ -216,6 +221,72 @@ public class MainActivity extends AppCompatActivity {
             if (bitmap != null && !bitmap.isRecycled()) bitmap.recycle();
             image.close();
         }
+    }
+
+
+    // Looks for a narrow, bright, low-saturation metallic band across the ring finger.
+    // MediaPipe landmark 13 is the ring-finger MCP joint; 14 is its PIP joint.
+    private boolean detectSilverRing(Bitmap bitmap, java.util.List<com.google.mediapipe.tasks.components.containers.NormalizedLandmark> landmarks) {
+        if (bitmap == null || landmarks == null || landmarks.size() < 18) return false;
+
+        float x1 = landmarks.get(13).x() * bitmap.getWidth();
+        float y1 = landmarks.get(13).y() * bitmap.getHeight();
+        float x2 = landmarks.get(14).x() * bitmap.getWidth();
+        float y2 = landmarks.get(14).y() * bitmap.getHeight();
+
+        float dx = x2 - x1;
+        float dy = y2 - y1;
+        float length = (float) Math.sqrt(dx * dx + dy * dy);
+        if (length < 12f) return false;
+
+        // Estimate finger width from the spacing between ring and little-finger MCP joints.
+        float x17 = landmarks.get(17).x() * bitmap.getWidth();
+        float y17 = landmarks.get(17).y() * bitmap.getHeight();
+        float gapX = x1 - x17;
+        float gapY = y1 - y17;
+        float fingerWidth = (float) Math.sqrt(gapX * gapX + gapY * gapY) * 0.62f;
+        fingerWidth = Math.max(8f, Math.min(fingerWidth, length * 0.85f));
+
+        float nx = -dy / length;
+        float ny = dx / length;
+        int consecutive = 0;
+        int bestConsecutive = 0;
+
+        // Scan several narrow cross-sections along the proximal part of the ring finger.
+        for (int section = 0; section < 9; section++) {
+            float t = 0.20f + section * 0.065f;
+            float cx = x1 + dx * t;
+            float cy = y1 + dy * t;
+            int silverSamples = 0;
+            int validSamples = 0;
+
+            for (int across = -4; across <= 4; across++) {
+                float side = across / 4f;
+                int px = Math.round(cx + nx * fingerWidth * 0.72f * side);
+                int py = Math.round(cy + ny * fingerWidth * 0.72f * side);
+                if (px < 0 || py < 0 || px >= bitmap.getWidth() || py >= bitmap.getHeight()) continue;
+
+                int pixel = bitmap.getPixel(px, py);
+                int red = android.graphics.Color.red(pixel);
+                int green = android.graphics.Color.green(pixel);
+                int blue = android.graphics.Color.blue(pixel);
+                int max = Math.max(red, Math.max(green, blue));
+                int min = Math.min(red, Math.min(green, blue));
+
+                // Silver is usually bright and close to neutral gray; reject strongly colored skin.
+                if (max >= 145 && min >= 95 && (max - min) <= 58) silverSamples++;
+                validSamples++;
+            }
+
+            boolean metallicAcrossFinger = validSamples >= 7 && silverSamples >= 4;
+            if (metallicAcrossFinger) {
+                consecutive++;
+                bestConsecutive = Math.max(bestConsecutive, consecutive);
+            } else {
+                consecutive = 0;
+            }
+        }
+        return bestConsecutive >= 2;
     }
 
     @Override protected void onDestroy() {
