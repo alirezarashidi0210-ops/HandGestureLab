@@ -180,7 +180,7 @@ public class MainActivity extends AppCompatActivity {
                     points[i * 2] = result.landmarks().get(0).get(i).x();
                     points[i * 2 + 1] = result.landmarks().get(0).get(i).y();
                 }
-                overlay.setPoints(points);
+                overlay.setPoints(points, bitmap.getWidth(), bitmap.getHeight());
             } else {
                 overlay.clear();
             }
