@@ -4,8 +4,9 @@ import android.Manifest;
 import android.content.pm.PackageManager;
 import android.graphics.Bitmap;
 import android.graphics.Matrix;
-import android.graphics.PointF;
 import android.os.Bundle;
+import android.os.SystemClock;
+import android.util.Size;
 import android.widget.TextView;
 import android.widget.LinearLayout;
 import android.view.Gravity;
@@ -28,11 +29,8 @@ import com.google.mediapipe.tasks.vision.core.RunningMode;
 import com.google.mediapipe.tasks.vision.handlandmarker.HandLandmarker;
 import com.google.mediapipe.tasks.vision.handlandmarker.HandLandmarkerResult;
 import java.nio.ByteBuffer;
-import java.util.ArrayList;
-import java.util.List;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
-import java.util.concurrent.atomic.AtomicInteger;
 
 public class MainActivity extends AppCompatActivity {
     private static final int CAMERA_REQUEST = 7;
@@ -41,8 +39,12 @@ public class MainActivity extends AppCompatActivity {
     private TextView statusText, statsText;
     private HandLandmarker landmarker;
     private ExecutorService cameraExecutor;
-    private final AtomicInteger frameCount = new AtomicInteger();
-    private final AtomicInteger detectedCount = new AtomicInteger();
+
+    private long frameCount = 0L;
+    private long detectedCount = 0L;
+    private long lastStatsUpdate = 0L;
+    private boolean lastFound = false;
+    private boolean hasReportedDetectionState = false;
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
@@ -114,7 +116,7 @@ public class MainActivity extends AppCompatActivity {
         try {
             BaseOptions base = BaseOptions.builder().setModelAssetPath("hand_landmarker.task").build();
             HandLandmarker.HandLandmarkerOptions options = HandLandmarker.HandLandmarkerOptions.builder()
-                    .setBaseOptions(base).setRunningMode(RunningMode.IMAGE).setNumHands(1).build();
+                    .setBaseOptions(base).setRunningMode(RunningMode.VIDEO).setNumHands(1).build();
             landmarker = HandLandmarker.createFromOptions(this, options);
         } catch (Exception e) {
             statusText.setText("مدل تشخیص بارگذاری نشد.");
@@ -127,10 +129,13 @@ public class MainActivity extends AppCompatActivity {
                 ProcessCameraProvider provider = future.get();
                 Preview preview = new Preview.Builder().build();
                 preview.setSurfaceProvider(previewView.getSurfaceProvider());
+
                 ImageAnalysis analysis = new ImageAnalysis.Builder()
+                        .setTargetResolution(new Size(640, 480))
                         .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
                         .setOutputImageFormat(ImageAnalysis.OUTPUT_IMAGE_FORMAT_RGBA_8888)
                         .build();
+
                 analysis.setAnalyzer(cameraExecutor, this::analyze);
                 provider.unbindAll();
                 provider.bindToLifecycle(this, CameraSelector.DEFAULT_BACK_CAMERA, preview, analysis);
@@ -142,12 +147,16 @@ public class MainActivity extends AppCompatActivity {
     }
 
     private void analyze(ImageProxy image) {
+        Bitmap bitmap = null;
         try {
-            int width = image.getWidth(), height = image.getHeight();
+            int width = image.getWidth();
+            int height = image.getHeight();
             ByteBuffer buffer = image.getPlanes()[0].getBuffer();
             buffer.rewind();
-            Bitmap bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888);
+
+            bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888);
             bitmap.copyPixelsFromBuffer(buffer);
+
             int rotation = image.getImageInfo().getRotationDegrees();
             if (rotation != 0) {
                 Matrix matrix = new Matrix();
@@ -156,26 +165,55 @@ public class MainActivity extends AppCompatActivity {
                 bitmap.recycle();
                 bitmap = rotated;
             }
+
             MPImage mpImage = new BitmapImageBuilder(bitmap).build();
-            HandLandmarkerResult result = landmarker.detect(mpImage);
-            int frames = frameCount.incrementAndGet();
+            long timestamp = SystemClock.elapsedRealtime();
+            HandLandmarkerResult result = landmarker.detectForVideo(mpImage, timestamp);
+
+            frameCount++;
             boolean found = !result.landmarks().isEmpty();
-            if (found) detectedCount.incrementAndGet();
-            List<PointF> points = new ArrayList<>();
+            if (found) detectedCount++;
+
             if (found) {
-                result.landmarks().get(0).forEach(p -> points.add(new PointF(p.x(), p.y())));
-            }
-            final int detected = detectedCount.get();
-            final int total = frames;
-            runOnUiThread(() -> {
+                float[] points = new float[42];
+                for (int i = 0; i < 21; i++) {
+                    points[i * 2] = result.landmarks().get(0).get(i).x();
+                    points[i * 2 + 1] = result.landmarks().get(0).get(i).y();
+                }
                 overlay.setPoints(points);
-                statusText.setText(found ? "دست تشخیص داده شد (۲۱ نقطه)" : "دستی تشخیص داده نشد");
-                statsText.setText("فریم بررسی‌شده: " + total + " | فریم دارای دست: " + detected);
-            });
-            bitmap.recycle();
+            } else {
+                overlay.clear();
+            }
+
+            long now = SystemClock.elapsedRealtime();
+            boolean stateChanged = !hasReportedDetectionState || found != lastFound;
+            boolean updateStats = now - lastStatsUpdate >= 500L;
+
+            if (stateChanged || updateStats) {
+                final boolean detectedNow = found;
+                final long totalNow = frameCount;
+                final long detectedNowCount = detectedCount;
+                runOnUiThread(() -> {
+                    if (stateChanged) {
+                        statusText.setText(detectedNow
+                                ? "دست تشخیص داده شد (۲۱ نقطه)"
+                                : "دستی تشخیص داده نشد");
+                    }
+                    if (updateStats) {
+                        statsText.setText("فریم بررسی‌شده: " + totalNow
+                                + " | فریم دارای دست: " + detectedNowCount);
+                    }
+                });
+                if (stateChanged) {
+                    lastFound = found;
+                    hasReportedDetectionState = true;
+                }
+                if (updateStats) lastStatsUpdate = now;
+            }
         } catch (Exception e) {
             runOnUiThread(() -> statusText.setText("خطا در پردازش تصویر."));
         } finally {
+            if (bitmap != null && !bitmap.isRecycled()) bitmap.recycle();
             image.close();
         }
     }
