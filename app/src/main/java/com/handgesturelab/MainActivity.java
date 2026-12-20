@@ -47,6 +47,8 @@ public class MainActivity extends AppCompatActivity {
     private boolean lastRingFound = false;
     private boolean hasReportedDetectionState = false;
     private volatile boolean detectSilverRingForStatus = false;
+    // Once a real ring is detected, keep the session unlocked even if it leaves the frame.
+    private boolean ringUnlocked = false;
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
@@ -182,12 +184,15 @@ public class MainActivity extends AppCompatActivity {
                     points[i * 2] = result.landmarks().get(0).get(i).x();
                     points[i * 2 + 1] = result.landmarks().get(0).get(i).y();
                 }
-                boolean ringFound = detectSilverRing(bitmap, result.landmarks().get(0));
-                detectSilverRingForStatus = ringFound;
-                if (ringFound) overlay.setPoints(points, bitmap.getWidth(), bitmap.getHeight());
+                if (!ringUnlocked && detectSilverRing(bitmap, result.landmarks().get(0))) {
+                    ringUnlocked = true;
+                }
+                detectSilverRingForStatus = ringUnlocked;
+                if (ringUnlocked) overlay.setPoints(points, bitmap.getWidth(), bitmap.getHeight());
                 else overlay.clear();
             } else {
-                detectSilverRingForStatus = false;
+                // Do not relock when the hand or ring temporarily disappears.
+                detectSilverRingForStatus = ringUnlocked;
                 overlay.clear();
             }
 
@@ -202,8 +207,8 @@ public class MainActivity extends AppCompatActivity {
                 final long detectedNowCount = detectedCount;
                 runOnUiThread(() -> {
                     if (stateChanged) {
-                        statusText.setText(detectedNow
-                                ? (detectSilverRingForStatus ? "انگشتر شناسایی شد؛ تشخیص انگشت‌ها فعال است" : "انگشتر شناسایی نشد")
+                        statusText.setText(detectSilverRingForStatus
+                                ? (detectedNow ? "انگشتر تأیید شد؛ تشخیص انگشت‌ها فعال است" : "انگشتر تأیید شد؛ دست را نشان بده")
                                 : "انگشتر شناسایی نشد");
                     }
                     if (updateStats) {
