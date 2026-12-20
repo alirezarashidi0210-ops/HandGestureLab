@@ -44,6 +44,7 @@ public class MainActivity extends AppCompatActivity {
     private long detectedCount = 0L;
     private long lastStatsUpdate = 0L;
     private boolean lastFound = false;
+    private boolean lastRingFound = false;
     private boolean hasReportedDetectionState = false;
     private volatile boolean detectSilverRingForStatus = false;
 
@@ -191,7 +192,8 @@ public class MainActivity extends AppCompatActivity {
             }
 
             long now = SystemClock.elapsedRealtime();
-            boolean stateChanged = !hasReportedDetectionState || found != lastFound;
+            boolean ringFoundNow = detectSilverRingForStatus;
+            boolean stateChanged = !hasReportedDetectionState || found != lastFound || ringFoundNow != lastRingFound;
             boolean updateStats = now - lastStatsUpdate >= 500L;
 
             if (stateChanged || updateStats) {
@@ -211,6 +213,7 @@ public class MainActivity extends AppCompatActivity {
                 });
                 if (stateChanged) {
                     lastFound = found;
+                    lastRingFound = ringFoundNow;
                     hasReportedDetectionState = true;
                 }
                 if (updateStats) lastStatsUpdate = now;
