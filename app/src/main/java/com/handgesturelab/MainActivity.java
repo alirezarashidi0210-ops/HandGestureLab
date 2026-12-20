@@ -1,0 +1,188 @@
+package com.handgesturelab;
+
+import android.Manifest;
+import android.content.pm.PackageManager;
+import android.graphics.Bitmap;
+import android.graphics.Matrix;
+import android.graphics.PointF;
+import android.os.Bundle;
+import android.widget.TextView;
+import android.widget.LinearLayout;
+import android.view.Gravity;
+import android.view.ViewGroup;
+import android.graphics.Color;
+import androidx.appcompat.app.AppCompatActivity;
+import androidx.camera.core.CameraSelector;
+import androidx.camera.core.ImageAnalysis;
+import androidx.camera.core.ImageProxy;
+import androidx.camera.core.Preview;
+import androidx.camera.lifecycle.ProcessCameraProvider;
+import androidx.camera.view.PreviewView;
+import androidx.core.app.ActivityCompat;
+import androidx.core.content.ContextCompat;
+import com.google.common.util.concurrent.ListenableFuture;
+import com.google.mediapipe.framework.image.BitmapImageBuilder;
+import com.google.mediapipe.framework.image.MPImage;
+import com.google.mediapipe.tasks.core.BaseOptions;
+import com.google.mediapipe.tasks.vision.core.RunningMode;
+import com.google.mediapipe.tasks.vision.handlandmarker.HandLandmarker;
+import com.google.mediapipe.tasks.vision.handlandmarker.HandLandmarkerResult;
+import java.nio.ByteBuffer;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.atomic.AtomicInteger;
+
+public class MainActivity extends AppCompatActivity {
+    private static final int CAMERA_REQUEST = 7;
+    private PreviewView previewView;
+    private HandOverlay overlay;
+    private TextView statusText, statsText;
+    private HandLandmarker landmarker;
+    private ExecutorService cameraExecutor;
+    private final AtomicInteger frameCount = new AtomicInteger();
+    private final AtomicInteger detectedCount = new AtomicInteger();
+
+    @Override public void onCreate(Bundle state) {
+        super.onCreate(state);
+        cameraExecutor = Executors.newSingleThreadExecutor();
+        buildScreen();
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA)
+                == PackageManager.PERMISSION_GRANTED) startCamera();
+        else ActivityCompat.requestPermissions(this, new String[]{Manifest.permission.CAMERA}, CAMERA_REQUEST);
+    }
+
+    private void buildScreen() {
+        LinearLayout root = new LinearLayout(this);
+        root.setOrientation(LinearLayout.VERTICAL);
+        root.setBackgroundColor(Color.rgb(12, 16, 25));
+        root.setPadding(16, 16, 16, 16);
+
+        TextView heading = new TextView(this);
+        heading.setText("HandGestureLab");
+        heading.setTextColor(Color.WHITE);
+        heading.setTextSize(24);
+        heading.setGravity(Gravity.CENTER);
+        root.addView(heading, new LinearLayout.LayoutParams(-1, 52));
+
+        FrameHolder holder = new FrameHolder(this);
+        previewView = new PreviewView(this);
+        previewView.setScaleType(PreviewView.ScaleType.FIT_CENTER);
+        holder.addView(previewView, new ViewGroup.LayoutParams(-1, -1));
+        overlay = new HandOverlay(this);
+        holder.addView(overlay, new ViewGroup.LayoutParams(-1, -1));
+        LinearLayout.LayoutParams cameraParams = new LinearLayout.LayoutParams(-1, 0, 1f);
+        cameraParams.topMargin = 12;
+        cameraParams.bottomMargin = 12;
+        root.addView(holder, cameraParams);
+
+        statusText = new TextView(this);
+        statusText.setText("در انتظار دوربین...");
+        statusText.setTextColor(Color.WHITE);
+        statusText.setTextSize(18);
+        statusText.setGravity(Gravity.CENTER);
+        root.addView(statusText, new LinearLayout.LayoutParams(-1, 48));
+
+        statsText = new TextView(this);
+        statsText.setText("فریم بررسی‌شده: ۰ | فریم دارای دست: ۰");
+        statsText.setTextColor(0xFFB8C5D8);
+        statsText.setTextSize(14);
+        statsText.setGravity(Gravity.CENTER);
+        root.addView(statsText, new LinearLayout.LayoutParams(-1, 42));
+
+        TextView note = new TextView(this);
+        note.setText("کف دست را روبه‌روی دوربین و کامل داخل کادر نگه دار.");
+        note.setTextColor(0xFFB8C5D8);
+        note.setTextSize(13);
+        note.setGravity(Gravity.CENTER);
+        root.addView(note, new LinearLayout.LayoutParams(-1, 42));
+        setContentView(root);
+    }
+
+    private static class FrameHolder extends android.widget.FrameLayout {
+        FrameHolder(android.content.Context c) { super(c); }
+    }
+
+    @Override public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] results) {
+        super.onRequestPermissionsResult(requestCode, permissions, results);
+        if (requestCode == CAMERA_REQUEST && results.length > 0 && results[0] == PackageManager.PERMISSION_GRANTED) startCamera();
+        else statusText.setText("دسترسی دوربین داده نشد.");
+    }
+
+    private void startCamera() {
+        try {
+            BaseOptions base = BaseOptions.builder().setModelAssetPath("hand_landmarker.task").build();
+            HandLandmarker.HandLandmarkerOptions options = HandLandmarker.HandLandmarkerOptions.builder()
+                    .setBaseOptions(base).setRunningMode(RunningMode.IMAGE).setNumHands(1).build();
+            landmarker = HandLandmarker.createFromOptions(this, options);
+        } catch (Exception e) {
+            statusText.setText("مدل تشخیص بارگذاری نشد.");
+            return;
+        }
+
+        ListenableFuture<ProcessCameraProvider> future = ProcessCameraProvider.getInstance(this);
+        future.addListener(() -> {
+            try {
+                ProcessCameraProvider provider = future.get();
+                Preview preview = new Preview.Builder().build();
+                preview.setSurfaceProvider(previewView.getSurfaceProvider());
+                ImageAnalysis analysis = new ImageAnalysis.Builder()
+                        .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
+                        .setOutputImageFormat(ImageAnalysis.OUTPUT_IMAGE_FORMAT_RGBA_8888)
+                        .build();
+                analysis.setAnalyzer(cameraExecutor, this::analyze);
+                provider.unbindAll();
+                provider.bindToLifecycle(this, CameraSelector.DEFAULT_BACK_CAMERA, preview, analysis);
+                statusText.setText("دوربین فعال؛ دست را نشان بده.");
+            } catch (Exception e) {
+                statusText.setText("راه‌اندازی دوربین ناموفق بود.");
+            }
+        }, ContextCompat.getMainExecutor(this));
+    }
+
+    private void analyze(ImageProxy image) {
+        try {
+            int width = image.getWidth(), height = image.getHeight();
+            ByteBuffer buffer = image.getPlanes()[0].getBuffer();
+            buffer.rewind();
+            Bitmap bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888);
+            bitmap.copyPixelsFromBuffer(buffer);
+            int rotation = image.getImageInfo().getRotationDegrees();
+            if (rotation != 0) {
+                Matrix matrix = new Matrix();
+                matrix.postRotate(rotation);
+                Bitmap rotated = Bitmap.createBitmap(bitmap, 0, 0, width, height, matrix, true);
+                bitmap.recycle();
+                bitmap = rotated;
+            }
+            MPImage mpImage = new BitmapImageBuilder(bitmap).build();
+            HandLandmarkerResult result = landmarker.detect(mpImage);
+            int frames = frameCount.incrementAndGet();
+            boolean found = !result.landmarks().isEmpty();
+            if (found) detectedCount.incrementAndGet();
+            List<PointF> points = new ArrayList<>();
+            if (found) {
+                result.landmarks().get(0).forEach(p -> points.add(new PointF(p.x(), p.y())));
+            }
+            final int detected = detectedCount.get();
+            final int total = frames;
+            runOnUiThread(() -> {
+                overlay.setPoints(points);
+                statusText.setText(found ? "دست تشخیص داده شد (۲۱ نقطه)" : "دستی تشخیص داده نشد");
+                statsText.setText("فریم بررسی‌شده: " + total + " | فریم دارای دست: " + detected);
+            });
+            bitmap.recycle();
+        } catch (Exception e) {
+            runOnUiThread(() -> statusText.setText("خطا در پردازش تصویر."));
+        } finally {
+            image.close();
+        }
+    }
+
+    @Override protected void onDestroy() {
+        super.onDestroy();
+        if (cameraExecutor != null) cameraExecutor.shutdown();
+        if (landmarker != null) landmarker.close();
+    }
+}
