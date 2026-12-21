@@ -69,8 +69,8 @@ public class HandOverlay extends View {
             long elapsed = SystemClock.uptimeMillis() - animationStart;
             float progress = Math.min(1f, elapsed / (float) ANIMATION_DURATION_MS);
 
-            // Keep the landmarks inside the same centered FIT_CENTER image rectangle.
-            float scale = Math.min(getWidth() / (float) sourceWidth,
+            // Match PreviewView FILL_CENTER: fill the screen and crop equally from the edges.
+            float scale = Math.max(getWidth() / (float) sourceWidth,
                                    getHeight() / (float) sourceHeight);
             float offsetX = (getWidth() - sourceWidth * scale) * 0.5f;
             float offsetY = (getHeight() - sourceHeight * scale) * 0.5f;
