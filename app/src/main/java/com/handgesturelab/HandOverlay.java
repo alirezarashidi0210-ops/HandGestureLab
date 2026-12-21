@@ -16,7 +16,7 @@ public class HandOverlay extends View {
     private long animationStart = 0L;
     private int sourceWidth = 0;
     private int sourceHeight = 0;
-    private static final long ANIMATION_DURATION_MS = 65L;
+    private static final long ANIMATION_DURATION_MS = 180L;
 
     private static final int[][] LINKS = {
         {0,1},{1,2},{2,3},{3,4},{0,5},{5,6},{6,7},{7,8},
