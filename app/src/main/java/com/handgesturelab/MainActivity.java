@@ -8,6 +8,7 @@ import android.os.Bundle;
 import android.os.SystemClock;
 import android.util.Size;
 import android.widget.TextView;
+import android.widget.Button;
 import android.widget.LinearLayout;
 import android.view.Gravity;
 import android.view.ViewGroup;
@@ -47,6 +48,8 @@ public class MainActivity extends AppCompatActivity {
     private volatile boolean detectSilverRingForStatus = false;
     // Once a real ring is detected, keep the session unlocked even if it leaves the frame.
     private boolean ringUnlocked = false;
+    private boolean keepScreenAwake = false;
+    private Button screenAwakeButton;
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
@@ -63,11 +66,33 @@ public class MainActivity extends AppCompatActivity {
 
         FrameHolder holder = new FrameHolder(this);
         previewView = new PreviewView(this);
-        previewView.setScaleType(PreviewView.ScaleType.FILL_CENTER);
+        previewView.setScaleType(PreviewView.ScaleType.FIT_CENTER);
         holder.addView(previewView, new ViewGroup.LayoutParams(-1, -1));
 
         overlay = new HandOverlay(this);
         holder.addView(overlay, new ViewGroup.LayoutParams(-1, -1));
+
+        screenAwakeButton = new Button(this);
+        screenAwakeButton.setText("روشن ماندن صفحه: خاموش");
+        screenAwakeButton.setTextSize(12);
+        screenAwakeButton.setAllCaps(false);
+        screenAwakeButton.setTextColor(Color.WHITE);
+        screenAwakeButton.setBackgroundTintList(android.content.res.ColorStateList.valueOf(0xCC263238));
+        FrameHolder.LayoutParams buttonParams = new FrameHolder.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+                Gravity.TOP | Gravity.END);
+        buttonParams.setMargins(8, 24, 8, 8);
+        holder.addView(screenAwakeButton, buttonParams);
+        screenAwakeButton.setOnClickListener(v -> {
+            keepScreenAwake = !keepScreenAwake;
+            if (keepScreenAwake) {
+                getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+                screenAwakeButton.setText("روشن ماندن صفحه: روشن");
+            } else {
+                getWindow().clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+                screenAwakeButton.setText("روشن ماندن صفحه: خاموش");
+            }
+        });
 
         setContentView(holder);
         getWindow().getDecorView().setSystemUiVisibility(
