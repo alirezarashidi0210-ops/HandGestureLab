@@ -124,6 +124,7 @@ public class MainActivity extends AppCompatActivity {
     private void startCamera() {
         try {
             // Try GPU acceleration first; fall back to CPU if this device/runtime cannot initialize it.
+            // Build trigger for the GPU delegate test.
             try {
                 BaseOptions gpuBase = BaseOptions.builder()
                         .setModelAssetPath("hand_landmarker.task")
