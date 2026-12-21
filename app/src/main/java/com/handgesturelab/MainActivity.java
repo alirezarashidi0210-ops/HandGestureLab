@@ -8,7 +8,6 @@ import android.os.Bundle;
 import android.os.SystemClock;
 import android.util.Size;
 import android.widget.TextView;
-import android.widget.Button;
 import android.widget.LinearLayout;
 import android.view.Gravity;
 import android.view.ViewGroup;
@@ -49,12 +48,12 @@ public class MainActivity extends AppCompatActivity {
     // Once a real ring is detected, keep the session unlocked even if it leaves the frame.
     private boolean ringUnlocked = false;
     private boolean keepScreenAwake = false;
-    private Button screenAwakeButton;
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
         cameraExecutor = Executors.newSingleThreadExecutor();
         buildScreen();
+        askKeepScreenAwakeOnce();
         if (ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA)
                 == PackageManager.PERMISSION_GRANTED) startCamera();
         else ActivityCompat.requestPermissions(this, new String[]{Manifest.permission.CAMERA}, CAMERA_REQUEST);
@@ -77,33 +76,6 @@ public class MainActivity extends AppCompatActivity {
             getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         }
 
-        screenAwakeButton = new Button(this);
-        screenAwakeButton.setText(keepScreenAwake ? "☀" : "◐");
-        screenAwakeButton.setTextSize(17);
-        screenAwakeButton.setPadding(0, 0, 0, 0);
-        screenAwakeButton.setMinWidth(0);
-        screenAwakeButton.setMinimumWidth(0);
-        screenAwakeButton.setMinHeight(0);
-        screenAwakeButton.setMinimumHeight(0);
-        screenAwakeButton.setTextColor(Color.WHITE);
-        screenAwakeButton.setContentDescription("روشن ماندن صفحه");
-        screenAwakeButton.setBackgroundTintList(android.content.res.ColorStateList.valueOf(0xAA263238));
-        FrameHolder.LayoutParams buttonParams = new FrameHolder.LayoutParams(
-                dp(38), dp(38), Gravity.TOP | Gravity.END);
-        buttonParams.setMargins(dp(6), dp(28), dp(6), dp(6));
-        holder.addView(screenAwakeButton, buttonParams);
-        screenAwakeButton.setOnClickListener(v -> {
-            keepScreenAwake = !keepScreenAwake;
-            getPreferences(MODE_PRIVATE).edit().putBoolean("keep_screen_awake", keepScreenAwake).apply();
-            if (keepScreenAwake) {
-                getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
-                screenAwakeButton.setText("☀");
-            } else {
-                getWindow().clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
-                screenAwakeButton.setText("◐");
-            }
-        });
-
         setContentView(holder);
         getWindow().getDecorView().setSystemUiVisibility(
                 android.view.View.SYSTEM_UI_FLAG_FULLSCREEN
@@ -112,6 +84,29 @@ public class MainActivity extends AppCompatActivity {
                 | android.view.View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
                 | android.view.View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
                 | android.view.View.SYSTEM_UI_FLAG_LAYOUT_STABLE);
+    }
+
+
+    private void askKeepScreenAwakeOnce() {
+        android.content.SharedPreferences prefs = getPreferences(MODE_PRIVATE);
+        if (prefs.contains("keep_screen_awake")) return;
+
+        new androidx.appcompat.app.AlertDialog.Builder(this)
+                .setTitle("روشن ماندن صفحه")
+                .setMessage("می‌خواهی هنگام استفاده از برنامه، صفحه گوشی خاموش نشود؟")
+                .setPositiveButton("بله", (dialog, which) -> {
+                    prefs.edit().putBoolean("keep_screen_awake", true).apply();
+                    keepScreenAwake = true;
+                    getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+                })
+                .setNegativeButton("خیر", (dialog, which) -> {
+                    prefs.edit().putBoolean("keep_screen_awake", false).apply();
+                    keepScreenAwake = false;
+                    getWindow().clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+                })
+                .setOnCancelListener(dialog ->
+                        prefs.edit().putBoolean("keep_screen_awake", false).apply())
+                .show();
     }
 
     private int dp(int value) { return Math.round(value * getResources().getDisplayMetrics().density); }
