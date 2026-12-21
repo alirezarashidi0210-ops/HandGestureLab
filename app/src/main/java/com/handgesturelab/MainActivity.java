@@ -25,6 +25,7 @@ import com.google.common.util.concurrent.ListenableFuture;
 import com.google.mediapipe.framework.image.BitmapImageBuilder;
 import com.google.mediapipe.framework.image.MPImage;
 import com.google.mediapipe.tasks.core.BaseOptions;
+import com.google.mediapipe.tasks.core.Delegate;
 import com.google.mediapipe.tasks.vision.core.RunningMode;
 import com.google.mediapipe.tasks.vision.handlandmarker.HandLandmarker;
 import com.google.mediapipe.tasks.vision.handlandmarker.HandLandmarkerResult;
@@ -128,7 +129,7 @@ public class MainActivity extends AppCompatActivity {
             try {
                 BaseOptions gpuBase = BaseOptions.builder()
                         .setModelAssetPath("hand_landmarker.task")
-                        .setDelegate(BaseOptions.Delegate.GPU)
+                        .setDelegate(Delegate.GPU)
                         .build();
                 HandLandmarker.HandLandmarkerOptions gpuOptions = HandLandmarker.HandLandmarkerOptions.builder()
                         .setBaseOptions(gpuBase)
@@ -139,7 +140,7 @@ public class MainActivity extends AppCompatActivity {
             } catch (Exception gpuError) {
                 BaseOptions cpuBase = BaseOptions.builder()
                         .setModelAssetPath("hand_landmarker.task")
-                        .setDelegate(BaseOptions.Delegate.CPU)
+                        .setDelegate(Delegate.CPU)
                         .build();
                 HandLandmarker.HandLandmarkerOptions cpuOptions = HandLandmarker.HandLandmarkerOptions.builder()
                         .setBaseOptions(cpuBase)
