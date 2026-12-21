@@ -135,7 +135,7 @@ public class MainActivity extends AppCompatActivity {
                 preview.setSurfaceProvider(previewView.getSurfaceProvider());
 
                 ImageAnalysis analysis = new ImageAnalysis.Builder()
-                        .setTargetResolution(new Size(480, 360))
+                        .setTargetResolution(new Size(320, 240))
                         .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
                         .setOutputImageFormat(ImageAnalysis.OUTPUT_IMAGE_FORMAT_RGBA_8888)
                         .build();
@@ -244,7 +244,7 @@ public class MainActivity extends AppCompatActivity {
         float dx = x2 - x1;
         float dy = y2 - y1;
         float length = (float) Math.sqrt(dx * dx + dy * dy);
-        if (length < 16f) return false;
+        if (length < 8f) return false;
 
         float x17 = landmarks.get(17).x() * bitmap.getWidth();
         float y17 = landmarks.get(17).y() * bitmap.getHeight();
@@ -283,7 +283,7 @@ public class MainActivity extends AppCompatActivity {
 
                 totalBrightness += brightness;
                 valid++;
-                if (min >= 165 && max >= 185 && (max - min) <= 42) {
+                if (min >= 180 && max >= 195 && (max - min) <= 30) {
                     silverCount++;
                     silverBrightness += brightness;
                 }
@@ -294,7 +294,7 @@ public class MainActivity extends AppCompatActivity {
             float averageSilver = silverCount == 0 ? 0f : silverBrightness / (float) silverCount;
 
             // Require a substantial neutral-silver strip across the finger.
-            brightMetalBand[section] = silverCount >= 8 && averageSilver >= 185f;
+            brightMetalBand[section] = silverCount >= 9 && averageSilver >= 195f;
         }
 
         // A real ring should form a narrow bright band with darker skin immediately beside it.
@@ -310,7 +310,7 @@ public class MainActivity extends AppCompatActivity {
                 run = 0;
             }
         }
-        return bestRun >= 2;
+        return bestRun >= 3;
     }
 
     @Override protected void onDestroy() {
