@@ -32,6 +32,7 @@ import java.nio.ByteBuffer;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
+// Rebuild after restoring the previous silver-ring detection thresholds.
 public class MainActivity extends AppCompatActivity {
     private static final int CAMERA_REQUEST = 7;
     private PreviewView previewView;
