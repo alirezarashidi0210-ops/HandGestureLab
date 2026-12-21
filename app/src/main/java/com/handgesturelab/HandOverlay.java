@@ -14,6 +14,9 @@ public class HandOverlay extends View {
     private final Object lock = new Object();
     private final float[] from = new float[84];
     private final float[] target = new float[84];
+    // Temporal filter to suppress small frame-to-frame landmark jitter.
+    private final float[] filtered = new float[84];
+    private boolean filterInitialized = false;
     private boolean hasPoints = false;
     private boolean rectangleVisible = false;
     private long animationStart = 0L;
@@ -55,9 +58,25 @@ public class HandOverlay extends View {
                 }
             } else {
                 System.arraycopy(newPoints, 0, from, 0, 84);
+                System.arraycopy(newPoints, 0, filtered, 0, 84);
+                filterInitialized = true;
                 hasPoints = true;
             }
-            System.arraycopy(newPoints, 0, target, 0, 84);
+
+            // Ignore tiny coordinate changes (camera/model noise), but follow real movement quickly.
+            if (!filterInitialized) {
+                System.arraycopy(newPoints, 0, filtered, 0, 84);
+                filterInitialized = true;
+            } else {
+                for (int i = 0; i < 84; i++) {
+                    float delta = newPoints[i] - filtered[i];
+                    float magnitude = Math.abs(delta);
+                    if (magnitude < 0.0022f) continue;
+                    float alpha = magnitude > 0.025f ? 0.72f : 0.28f;
+                    filtered[i] += delta * alpha;
+                }
+            }
+            System.arraycopy(filtered, 0, target, 0, 84);
             sourceWidth = imageWidth;
             sourceHeight = imageHeight;
             rectangleVisible = showRectangle;
@@ -69,6 +88,7 @@ public class HandOverlay extends View {
     public void clear() {
         synchronized (lock) {
             hasPoints = false;
+            filterInitialized = false;
             rectangleVisible = false;
         }
         postInvalidateOnAnimation();
