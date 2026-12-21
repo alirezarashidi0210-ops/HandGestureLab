@@ -123,10 +123,30 @@ public class MainActivity extends AppCompatActivity {
 
     private void startCamera() {
         try {
-            BaseOptions base = BaseOptions.builder().setModelAssetPath("hand_landmarker.task").build();
-            HandLandmarker.HandLandmarkerOptions options = HandLandmarker.HandLandmarkerOptions.builder()
-                    .setBaseOptions(base).setRunningMode(RunningMode.VIDEO).setNumHands(1).build();
-            landmarker = HandLandmarker.createFromOptions(this, options);
+            // Try GPU acceleration first; fall back to CPU if this device/runtime cannot initialize it.
+            try {
+                BaseOptions gpuBase = BaseOptions.builder()
+                        .setModelAssetPath("hand_landmarker.task")
+                        .setDelegate(BaseOptions.Delegate.GPU)
+                        .build();
+                HandLandmarker.HandLandmarkerOptions gpuOptions = HandLandmarker.HandLandmarkerOptions.builder()
+                        .setBaseOptions(gpuBase)
+                        .setRunningMode(RunningMode.VIDEO)
+                        .setNumHands(1)
+                        .build();
+                landmarker = HandLandmarker.createFromOptions(this, gpuOptions);
+            } catch (Exception gpuError) {
+                BaseOptions cpuBase = BaseOptions.builder()
+                        .setModelAssetPath("hand_landmarker.task")
+                        .setDelegate(BaseOptions.Delegate.CPU)
+                        .build();
+                HandLandmarker.HandLandmarkerOptions cpuOptions = HandLandmarker.HandLandmarkerOptions.builder()
+                        .setBaseOptions(cpuBase)
+                        .setRunningMode(RunningMode.VIDEO)
+                        .setNumHands(1)
+                        .build();
+                landmarker = HandLandmarker.createFromOptions(this, cpuOptions);
+            }
         } catch (Exception e) {
             statusText.setText("مدل تشخیص بارگذاری نشد.");
             return;
