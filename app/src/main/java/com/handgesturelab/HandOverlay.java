@@ -3,6 +3,8 @@ package com.handgesturelab;
 import android.content.Context;
 import android.graphics.Canvas;
 import android.graphics.Paint;
+import android.graphics.PointF;
+import java.util.ArrayList;
 import android.os.SystemClock;
 import android.view.View;
 
@@ -10,6 +12,8 @@ public class HandOverlay extends View {
     private final Paint linePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint pointPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Object lock = new Object();
+    private final Paint penPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final ArrayList<ArrayList<PointF>> inkStrokes = new ArrayList<>();
     private final float[] from = new float[42];
     private final float[] target = new float[42];
     private boolean hasPoints = false;
@@ -34,6 +38,11 @@ public class HandOverlay extends View {
         linePaint.setStyle(Paint.Style.STROKE);
         pointPaint.setColor(0xFFFFD740);
         pointPaint.setStyle(Paint.Style.FILL);
+        penPaint.setColor(0xFFFF2020);
+        penPaint.setStrokeWidth(7f);
+        penPaint.setStrokeCap(Paint.Cap.ROUND);
+        penPaint.setStrokeJoin(Paint.Join.ROUND);
+        penPaint.setStyle(Paint.Style.STROKE);
     }
 
     public void setPoints(float[] newPoints, int imageWidth, int imageHeight) {
@@ -53,6 +62,26 @@ public class HandOverlay extends View {
             sourceWidth = imageWidth;
             sourceHeight = imageHeight;
             animationStart = now;
+        }
+        postInvalidateOnAnimation();
+    }
+
+    public void addPenPoint(float x, float y, int imageWidth, int imageHeight, boolean newStroke) {
+        synchronized (lock) {
+            if (newStroke || inkStrokes.isEmpty()) {
+                inkStrokes.add(new ArrayList<>());
+            }
+            ArrayList<PointF> stroke = inkStrokes.get(inkStrokes.size() - 1);
+            stroke.add(new PointF(x, y));
+            sourceWidth = imageWidth;
+            sourceHeight = imageHeight;
+        }
+        postInvalidateOnAnimation();
+    }
+
+    public void clearInk() {
+        synchronized (lock) {
+            inkStrokes.clear();
         }
         postInvalidateOnAnimation();
     }
@@ -87,6 +116,18 @@ public class HandOverlay extends View {
                 float x = offsetX + (from[i] + (target[i] - from[i]) * progress) * sourceWidth * scale;
                 float y = offsetY + (from[i + 1] + (target[i + 1] - from[i + 1]) * progress) * sourceHeight * scale;
                 canvas.drawCircle(x, y, 6.5f, pointPaint);
+            }
+            // Draw the user's red ink in the same FIT_CENTER coordinate space as the camera.
+            for (ArrayList<PointF> stroke : inkStrokes) {
+                for (int i = 1; i < stroke.size(); i++) {
+                    PointF a = stroke.get(i - 1);
+                    PointF b = stroke.get(i);
+                    float ax = offsetX + a.x * sourceWidth * scale;
+                    float ay = offsetY + a.y * sourceHeight * scale;
+                    float bx = offsetX + b.x * sourceWidth * scale;
+                    float by = offsetY + b.y * sourceHeight * scale;
+                    canvas.drawLine(ax, ay, bx, by, penPaint);
+                }
             }
             if (progress < 1f) postInvalidateOnAnimation();
         }
