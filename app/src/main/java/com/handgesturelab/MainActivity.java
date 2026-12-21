@@ -49,6 +49,7 @@ public class MainActivity extends AppCompatActivity {
     // Once a real ring is detected, keep the session unlocked even if it leaves the frame.
     private boolean ringUnlocked = false;
     private boolean keepScreenAwake = false;
+    private boolean penWasDrawing = false;
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
@@ -213,11 +214,17 @@ public class MainActivity extends AppCompatActivity {
                     ringUnlocked = true;
                 }
                 detectSilverRingForStatus = ringUnlocked;
-                if (ringUnlocked) overlay.setPoints(points, bitmap.getWidth(), bitmap.getHeight());
-                else overlay.clear();
+                if (ringUnlocked) {
+                    overlay.setPoints(points, bitmap.getWidth(), bitmap.getHeight());
+                    handlePenGesture(result.landmarks().get(0), bitmap.getWidth(), bitmap.getHeight());
+                } else {
+                    penWasDrawing = false;
+                    overlay.clear();
+                }
             } else {
                 // Do not relock when the hand or ring temporarily disappears.
                 detectSilverRingForStatus = ringUnlocked;
+                penWasDrawing = false;
                 overlay.clear();
             }
 
@@ -241,6 +248,46 @@ public class MainActivity extends AppCompatActivity {
         }
     }
 
+
+    // Pen gesture: thumb/index pinch with the other three fingers extended.
+    private void handlePenGesture(
+            java.util.List<com.google.mediapipe.tasks.components.containers.NormalizedLandmark> lm,
+            int imageWidth, int imageHeight) {
+        if (lm == null || lm.size() < 21) return;
+
+        float palmScale = distance(lm, 0, 9);
+        if (palmScale < 0.001f) return;
+
+        float pinchRatio = distance(lm, 4, 8) / palmScale;
+        boolean threeFingersUp =
+                distance(lm, 0, 12) > distance(lm, 0, 10) * 1.12f &&
+                distance(lm, 0, 16) > distance(lm, 0, 14) * 1.12f &&
+                distance(lm, 0, 20) > distance(lm, 0, 18) * 1.12f;
+
+        // Hysteresis prevents flicker while the fingertips are almost touching.
+        boolean pinched = pinchRatio < 0.34f;
+        boolean fullySeparated = pinchRatio > 0.78f;
+
+        if (threeFingersUp && pinched) {
+            float x = lm.get(8).x();
+            float y = lm.get(8).y();
+            overlay.addPenPoint(x, y, imageWidth, imageHeight, !penWasDrawing);
+            penWasDrawing = true;
+        } else {
+            if (penWasDrawing && threeFingersUp && fullySeparated) {
+                overlay.clearInk();
+            }
+            penWasDrawing = false;
+        }
+    }
+
+    private float distance(
+            java.util.List<com.google.mediapipe.tasks.components.containers.NormalizedLandmark> lm,
+            int a, int b) {
+        float dx = lm.get(a).x() - lm.get(b).x();
+        float dy = lm.get(a).y() - lm.get(b).y();
+        return (float) Math.sqrt(dx * dx + dy * dy);
+    }
 
     // Detect a narrow reflective band on the ring finger, not just generally bright skin.
     private boolean detectSilverRing(Bitmap bitmap, java.util.List<com.google.mediapipe.tasks.components.containers.NormalizedLandmark> landmarks) {
