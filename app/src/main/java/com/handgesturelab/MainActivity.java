@@ -105,9 +105,7 @@ public class MainActivity extends AppCompatActivity {
         future.addListener(() -> {
             try {
                 ProcessCameraProvider provider = future.get();
-                Preview preview = new Preview.Builder()
-                        .setTargetFrameRate(new Range<>(30, 60))
-                        .build();
+                Preview preview = new Preview.Builder().build();
                 preview.setSurfaceProvider(previewView.getSurfaceProvider());
 
                 ImageAnalysis analysis = new ImageAnalysis.Builder()
