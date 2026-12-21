@@ -7,7 +7,6 @@ import android.graphics.Matrix;
 import android.os.Bundle;
 import android.os.SystemClock;
 import android.util.Size;
-import android.util.Range;
 import android.widget.TextView;
 import android.widget.LinearLayout;
 import android.view.Gravity;
@@ -110,7 +109,6 @@ public class MainActivity extends AppCompatActivity {
 
                 ImageAnalysis analysis = new ImageAnalysis.Builder()
                         .setTargetResolution(new Size(480, 360))
-                        .setTargetFrameRate(new Range<>(30, 60))
                         .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
                         .setOutputImageFormat(ImageAnalysis.OUTPUT_IMAGE_FORMAT_RGBA_8888)
                         .build();
