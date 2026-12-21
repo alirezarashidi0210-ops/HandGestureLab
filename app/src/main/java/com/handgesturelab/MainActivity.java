@@ -43,6 +43,9 @@ public class MainActivity extends AppCompatActivity {
     private long frameCount = 0L;
     private long detectedCount = 0L;
     private long lastStatsUpdate = 0L;
+    private long totalInferenceMs = 0L;
+    private long measuredInferenceFrames = 0L;
+    private long cameraStartedAt = 0L;
     private boolean lastFound = false;
     private boolean lastRingFound = false;
     private boolean hasReportedDetectionState = false;
@@ -91,7 +94,7 @@ public class MainActivity extends AppCompatActivity {
         root.addView(statusText, new LinearLayout.LayoutParams(-1, 48));
 
         statsText = new TextView(this);
-        statsText.setText("فریم بررسی‌شده: ۰ | فریم دارای دست: ۰");
+        statsText.setText("در حال اندازه‌گیری سرعت تشخیص...");
         statsText.setTextColor(0xFFB8C5D8);
         statsText.setTextSize(14);
         statsText.setGravity(Gravity.CENTER);
@@ -143,6 +146,7 @@ public class MainActivity extends AppCompatActivity {
                 analysis.setAnalyzer(cameraExecutor, this::analyze);
                 provider.unbindAll();
                 provider.bindToLifecycle(this, CameraSelector.DEFAULT_BACK_CAMERA, preview, analysis);
+                cameraStartedAt = SystemClock.elapsedRealtime();
                 statusText.setText("دوربین فعال؛ دست را نشان بده.");
             } catch (Exception e) {
                 statusText.setText("راه‌اندازی دوربین ناموفق بود.");
@@ -172,7 +176,11 @@ public class MainActivity extends AppCompatActivity {
 
             MPImage mpImage = new BitmapImageBuilder(bitmap).build();
             long timestamp = SystemClock.elapsedRealtime();
+            long inferenceStart = SystemClock.elapsedRealtime();
             HandLandmarkerResult result = landmarker.detectForVideo(mpImage, timestamp);
+            long inferenceMs = SystemClock.elapsedRealtime() - inferenceStart;
+            totalInferenceMs += inferenceMs;
+            measuredInferenceFrames++;
 
             frameCount++;
             boolean found = !result.landmarks().isEmpty();
@@ -205,6 +213,8 @@ public class MainActivity extends AppCompatActivity {
                 final boolean detectedNow = found;
                 final long totalNow = frameCount;
                 final long detectedNowCount = detectedCount;
+                final long averageInferenceMs = measuredInferenceFrames == 0 ? 0L : totalInferenceMs / measuredInferenceFrames;
+                final long processedFps = measuredInferenceFrames * 1000L / Math.max(1L, now - cameraStartedAt);
                 runOnUiThread(() -> {
                     if (stateChanged) {
                         statusText.setText(detectSilverRingForStatus
@@ -212,7 +222,7 @@ public class MainActivity extends AppCompatActivity {
                                 : "انگشتر شناسایی نشد");
                     }
                     if (updateStats) {
-                        statsText.setText("فریم بررسی‌شده: " + totalNow
+                        statsText.setText("تشخیص: " + averageInferenceMs + " ms | سرعت: " + processedFps + " FPS"
                                 + " | فریم دارای دست: " + detectedNowCount);
                     }
                 });
