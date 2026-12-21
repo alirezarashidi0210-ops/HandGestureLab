@@ -189,7 +189,7 @@ public class MainActivity extends AppCompatActivity {
                 cameraPreview = preview;
 
                 ImageAnalysis analysis = new ImageAnalysis.Builder()
-                        .setTargetResolution(new Size(480, 360))
+                        .setTargetResolution(new Size(640, 480))
                         .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
                         .setOutputImageFormat(ImageAnalysis.OUTPUT_IMAGE_FORMAT_RGBA_8888)
                         .build();
@@ -307,11 +307,18 @@ public class MainActivity extends AppCompatActivity {
         if (palmScale < 0.001f) return;
 
         float pinchRatio = distance(lm, 4, 8) / palmScale;
-        // Keep a small dead zone between pinch and release thresholds to avoid flicker.
+        // Three raised fingers are required only to START drawing.
+        // Once drawing has started, lowering them must not interrupt the stroke.
+        boolean threeFingersUp =
+                distance(lm, 0, 12) > distance(lm, 0, 10) * 1.12f &&
+                distance(lm, 0, 16) > distance(lm, 0, 14) * 1.12f &&
+                distance(lm, 0, 20) > distance(lm, 0, 18) * 1.12f;
+
+        // Keep a dead zone between pinch and full release to prevent flicker.
         boolean pinched = pinchRatio < 0.34f;
         boolean fullySeparated = pinchRatio > 0.78f;
 
-        if (pinched || (penWasDrawing && !fullySeparated)) {
+        if ((pinched && threeFingersUp) || (penWasDrawing && !fullySeparated)) {
             float x = lm.get(8).x();
             float y = lm.get(8).y();
             if (mirrorX) x = 1f - x;
