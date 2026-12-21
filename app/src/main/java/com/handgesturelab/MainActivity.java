@@ -185,9 +185,9 @@ public class MainActivity extends AppCompatActivity {
             try {
                 ProcessCameraProvider provider = future.get();
                 cameraProvider = provider;
-                Preview preview = new Preview.Builder().build();
-                preview.setSurfaceProvider(previewView.getSurfaceProvider());
-                cameraPreview = preview;
+                // Preview use case is created in bindSelectedCamera() so the front
+                // camera can request a higher preview resolution without changing analysis.
+                cameraPreview = null;
 
                 ImageAnalysis analysis = new ImageAnalysis.Builder()
                         .setTargetResolution(new Size(640, 480))
@@ -206,11 +206,24 @@ public class MainActivity extends AppCompatActivity {
     }
 
     private void bindSelectedCamera() {
-        if (cameraProvider == null || cameraPreview == null || cameraAnalysis == null) return;
+        if (cameraProvider == null || cameraAnalysis == null) return;
         cameraProvider.unbindAll();
+
         CameraSelector selector = frontCamera
                 ? CameraSelector.DEFAULT_FRONT_CAMERA
                 : CameraSelector.DEFAULT_BACK_CAMERA;
+
+        // Request a higher 4:3 preview stream from the selfie camera.
+        // Keep the analysis stream at 640x480 to preserve hand-tracking speed.
+        Size previewSize = frontCamera
+                ? new Size(1280, 960)
+                : new Size(640, 480);
+
+        cameraPreview = new Preview.Builder()
+                .setTargetResolution(previewSize)
+                .build();
+        cameraPreview.setSurfaceProvider(previewView.getSurfaceProvider());
+
         cameraProvider.bindToLifecycle(this, selector, cameraPreview, cameraAnalysis);
         overlay.clear();
     }
