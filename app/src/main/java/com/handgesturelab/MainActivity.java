@@ -72,25 +72,35 @@ public class MainActivity extends AppCompatActivity {
         overlay = new HandOverlay(this);
         holder.addView(overlay, new ViewGroup.LayoutParams(-1, -1));
 
+        keepScreenAwake = getPreferences(MODE_PRIVATE).getBoolean("keep_screen_awake", false);
+        if (keepScreenAwake) {
+            getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        }
+
         screenAwakeButton = new Button(this);
-        screenAwakeButton.setText("روشن ماندن صفحه: خاموش");
-        screenAwakeButton.setTextSize(12);
-        screenAwakeButton.setAllCaps(false);
+        screenAwakeButton.setText(keepScreenAwake ? "☀" : "◐");
+        screenAwakeButton.setTextSize(17);
+        screenAwakeButton.setPadding(0, 0, 0, 0);
+        screenAwakeButton.setMinWidth(0);
+        screenAwakeButton.setMinimumWidth(0);
+        screenAwakeButton.setMinHeight(0);
+        screenAwakeButton.setMinimumHeight(0);
         screenAwakeButton.setTextColor(Color.WHITE);
-        screenAwakeButton.setBackgroundTintList(android.content.res.ColorStateList.valueOf(0xCC263238));
+        screenAwakeButton.setContentDescription("روشن ماندن صفحه");
+        screenAwakeButton.setBackgroundTintList(android.content.res.ColorStateList.valueOf(0xAA263238));
         FrameHolder.LayoutParams buttonParams = new FrameHolder.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
-                Gravity.TOP | Gravity.END);
-        buttonParams.setMargins(8, 24, 8, 8);
+                dp(38), dp(38), Gravity.TOP | Gravity.END);
+        buttonParams.setMargins(dp(6), dp(28), dp(6), dp(6));
         holder.addView(screenAwakeButton, buttonParams);
         screenAwakeButton.setOnClickListener(v -> {
             keepScreenAwake = !keepScreenAwake;
+            getPreferences(MODE_PRIVATE).edit().putBoolean("keep_screen_awake", keepScreenAwake).apply();
             if (keepScreenAwake) {
                 getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
-                screenAwakeButton.setText("روشن ماندن صفحه: روشن");
+                screenAwakeButton.setText("☀");
             } else {
                 getWindow().clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
-                screenAwakeButton.setText("روشن ماندن صفحه: خاموش");
+                screenAwakeButton.setText("◐");
             }
         });
 
@@ -103,6 +113,8 @@ public class MainActivity extends AppCompatActivity {
                 | android.view.View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
                 | android.view.View.SYSTEM_UI_FLAG_LAYOUT_STABLE);
     }
+
+    private int dp(int value) { return Math.round(value * getResources().getDisplayMetrics().density); }
 
     private static class FrameHolder extends android.widget.FrameLayout {
         FrameHolder(android.content.Context c) { super(c); }
