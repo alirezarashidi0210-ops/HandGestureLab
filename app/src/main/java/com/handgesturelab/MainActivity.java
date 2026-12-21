@@ -10,6 +10,8 @@ import android.util.Size;
 import android.widget.TextView;
 import android.widget.LinearLayout;
 import android.view.Gravity;
+import android.view.GestureDetector;
+import android.view.MotionEvent;
 import android.view.ViewGroup;
 import android.graphics.Color;
 import androidx.appcompat.app.AppCompatActivity;
@@ -50,6 +52,11 @@ public class MainActivity extends AppCompatActivity {
     private boolean ringUnlocked = false;
     private boolean keepScreenAwake = false;
     private boolean penWasDrawing = false;
+    private volatile boolean frontCamera = false;
+    private ProcessCameraProvider cameraProvider;
+    private Preview cameraPreview;
+    private ImageAnalysis cameraAnalysis;
+    private GestureDetector swipeDetector;
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
@@ -72,6 +79,22 @@ public class MainActivity extends AppCompatActivity {
 
         overlay = new HandOverlay(this);
         holder.addView(overlay, new ViewGroup.LayoutParams(-1, -1));
+        swipeDetector = new GestureDetector(this, new GestureDetector.SimpleOnGestureListener() {
+            @Override public boolean onDown(MotionEvent event) { return true; }
+            @Override public boolean onFling(MotionEvent start, MotionEvent end, float velocityX, float velocityY) {
+                float dx = end.getX() - start.getX();
+                float dy = end.getY() - start.getY();
+                if (Math.abs(dy) > dp(70) && Math.abs(dy) > Math.abs(dx) * 1.25f) {
+                    switchCamera();
+                    return true;
+                }
+                return false;
+            }
+        });
+        overlay.setOnTouchListener((view, event) -> {
+            swipeDetector.onTouchEvent(event);
+            return true;
+        });
 
         keepScreenAwake = getPreferences(MODE_PRIVATE).getBoolean("keep_screen_awake", false);
         if (keepScreenAwake) {
@@ -160,8 +183,10 @@ public class MainActivity extends AppCompatActivity {
         future.addListener(() -> {
             try {
                 ProcessCameraProvider provider = future.get();
+                cameraProvider = provider;
                 Preview preview = new Preview.Builder().build();
                 preview.setSurfaceProvider(previewView.getSurfaceProvider());
+                cameraPreview = preview;
 
                 ImageAnalysis analysis = new ImageAnalysis.Builder()
                         .setTargetResolution(new Size(480, 360))
@@ -170,13 +195,35 @@ public class MainActivity extends AppCompatActivity {
                         .build();
 
                 analysis.setAnalyzer(cameraExecutor, this::analyze);
-                provider.unbindAll();
-                provider.bindToLifecycle(this, CameraSelector.DEFAULT_BACK_CAMERA, preview, analysis);
+                cameraAnalysis = analysis;
+                bindSelectedCamera();
                 statusText.setText("دوربین فعال؛ دست را نشان بده.");
             } catch (Exception e) {
                 statusText.setText("راه‌اندازی دوربین ناموفق بود.");
             }
         }, ContextCompat.getMainExecutor(this));
+    }
+
+    private void bindSelectedCamera() {
+        if (cameraProvider == null || cameraPreview == null || cameraAnalysis == null) return;
+        cameraProvider.unbindAll();
+        CameraSelector selector = frontCamera
+                ? CameraSelector.DEFAULT_FRONT_CAMERA
+                : CameraSelector.DEFAULT_BACK_CAMERA;
+        cameraProvider.bindToLifecycle(this, selector, cameraPreview, cameraAnalysis);
+        overlay.clear();
+        penWasDrawing = false;
+    }
+
+    private void switchCamera() {
+        if (cameraProvider == null) return;
+        frontCamera = !frontCamera;
+        try {
+            bindSelectedCamera();
+        } catch (Exception e) {
+            frontCamera = !frontCamera;
+            try { bindSelectedCamera(); } catch (Exception ignored) { }
+        }
     }
 
     private void analyze(ImageProxy image) {
@@ -207,7 +254,7 @@ public class MainActivity extends AppCompatActivity {
             if (found) {
                 float[] points = new float[42];
                 for (int i = 0; i < 21; i++) {
-                    points[i * 2] = result.landmarks().get(0).get(i).x();
+                    points[i * 2] = frontCamera ? 1f - result.landmarks().get(0).get(i).x() : result.landmarks().get(0).get(i).x();
                     points[i * 2 + 1] = result.landmarks().get(0).get(i).y();
                 }
                 if (!ringUnlocked && detectSilverRing(bitmap, result.landmarks().get(0))) {
@@ -216,7 +263,7 @@ public class MainActivity extends AppCompatActivity {
                 detectSilverRingForStatus = ringUnlocked;
                 if (ringUnlocked) {
                     overlay.setPoints(points, bitmap.getWidth(), bitmap.getHeight());
-                    handlePenGesture(result.landmarks().get(0), bitmap.getWidth(), bitmap.getHeight());
+                    handlePenGesture(result.landmarks().get(0), bitmap.getWidth(), bitmap.getHeight(), frontCamera);
                 } else {
                     penWasDrawing = false;
                     overlay.clear();
@@ -249,34 +296,29 @@ public class MainActivity extends AppCompatActivity {
     }
 
 
-    // Pen gesture: thumb/index pinch with the other three fingers extended.
+    // Start with a thumb/index pinch; keep drawing despite movement of the other fingers.
+    // Fully separating thumb and index clears the whole canvas.
     private void handlePenGesture(
             java.util.List<com.google.mediapipe.tasks.components.containers.NormalizedLandmark> lm,
-            int imageWidth, int imageHeight) {
+            int imageWidth, int imageHeight, boolean mirrorX) {
         if (lm == null || lm.size() < 21) return;
 
         float palmScale = distance(lm, 0, 9);
         if (palmScale < 0.001f) return;
 
         float pinchRatio = distance(lm, 4, 8) / palmScale;
-        boolean threeFingersUp =
-                distance(lm, 0, 12) > distance(lm, 0, 10) * 1.12f &&
-                distance(lm, 0, 16) > distance(lm, 0, 14) * 1.12f &&
-                distance(lm, 0, 20) > distance(lm, 0, 18) * 1.12f;
-
-        // Hysteresis prevents flicker while the fingertips are almost touching.
+        // Keep a small dead zone between pinch and release thresholds to avoid flicker.
         boolean pinched = pinchRatio < 0.34f;
         boolean fullySeparated = pinchRatio > 0.78f;
 
-        if (threeFingersUp && pinched) {
+        if (pinched || (penWasDrawing && !fullySeparated)) {
             float x = lm.get(8).x();
             float y = lm.get(8).y();
+            if (mirrorX) x = 1f - x;
             overlay.addPenPoint(x, y, imageWidth, imageHeight, !penWasDrawing);
             penWasDrawing = true;
-        } else {
-            if (penWasDrawing && threeFingersUp && fullySeparated) {
-                overlay.clearInk();
-            }
+        } else if (penWasDrawing && fullySeparated) {
+            overlay.clearInk();
             penWasDrawing = false;
         }
     }
