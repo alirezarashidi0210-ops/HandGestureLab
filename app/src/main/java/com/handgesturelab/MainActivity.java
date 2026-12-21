@@ -50,6 +50,9 @@ public class MainActivity extends AppCompatActivity {
     private boolean keepScreenAwake = false;
     private boolean fistsArmed = false;
     private boolean rectangleVisible = false;
+    private int fistStableFrames = 0;
+    private int openStableFrames = 0;
+    private static final int GESTURE_STABLE_FRAMES = 6;
     private volatile boolean frontCamera = false;
     private ProcessCameraProvider cameraProvider;
     private Preview cameraPreview;
@@ -272,16 +275,33 @@ public class MainActivity extends AppCompatActivity {
 
                 boolean bothFists = isFist(hands.get(0)) && isFist(hands.get(1));
                 boolean bothOpen = isOpenHand(hands.get(0)) && isOpenHand(hands.get(1));
+
+                // Require a stable pose across several frames to prevent accidental toggles.
                 if (bothFists) {
-                    fistsArmed = true;
-                } else if (fistsArmed && bothOpen) {
-                    rectangleVisible = !rectangleVisible;
-                    fistsArmed = false;
+                    fistStableFrames++;
+                    openStableFrames = 0;
+                    if (fistStableFrames >= GESTURE_STABLE_FRAMES) {
+                        fistsArmed = true;
+                    }
+                } else {
+                    fistStableFrames = 0;
+                    if (fistsArmed && bothOpen) {
+                        openStableFrames++;
+                        if (openStableFrames >= GESTURE_STABLE_FRAMES) {
+                            rectangleVisible = !rectangleVisible;
+                            fistsArmed = false;
+                            openStableFrames = 0;
+                        }
+                    } else {
+                        openStableFrames = 0;
+                    }
                 }
 
                 overlay.setPoints(points, bitmap.getWidth(), bitmap.getHeight(), rectangleVisible);
             } else {
                 fistsArmed = false;
+                fistStableFrames = 0;
+                openStableFrames = 0;
                 overlay.clear();
             }
         } catch (Exception e) {
@@ -298,23 +318,29 @@ public class MainActivity extends AppCompatActivity {
             List<com.google.mediapipe.tasks.components.containers.NormalizedLandmark> lm) {
         if (lm == null || lm.size() < 21) return false;
         int[][] fingers = {{8, 6}, {12, 10}, {16, 14}, {20, 18}};
-        int curled = 0;
+        // A fist is valid only when ALL four fingers are folded, not merely three.
         for (int[] finger : fingers) {
-            if (distance(lm, 0, finger[0]) < distance(lm, 0, finger[1]) * 1.08f) curled++;
+            if (distance(lm, 0, finger[0]) >= distance(lm, 0, finger[1]) * 0.98f) {
+                return false;
+            }
         }
-        boolean thumbFolded = distance(lm, 4, 5) < distance(lm, 3, 5) * 1.35f;
-        return curled >= 3 && thumbFolded;
+        // The thumb must also fold inward toward the palm.
+        boolean thumbFolded = distance(lm, 4, 5) < distance(lm, 3, 5) * 1.18f
+                && distance(lm, 4, 0) < distance(lm, 3, 0) * 1.12f;
+        return thumbFolded;
     }
 
     private boolean isOpenHand(
             List<com.google.mediapipe.tasks.components.containers.NormalizedLandmark> lm) {
         if (lm == null || lm.size() < 21) return false;
         int[][] fingers = {{8, 6}, {12, 10}, {16, 14}, {20, 18}};
-        int extended = 0;
+        // Require all four fingers to be extended before completing the gesture.
         for (int[] finger : fingers) {
-            if (distance(lm, 0, finger[0]) > distance(lm, 0, finger[1]) * 1.12f) extended++;
+            if (distance(lm, 0, finger[0]) <= distance(lm, 0, finger[1]) * 1.10f) {
+                return false;
+            }
         }
-        return extended >= 3 && distance(lm, 4, 0) > distance(lm, 3, 0) * 1.05f;
+        return distance(lm, 4, 0) > distance(lm, 3, 0) * 1.05f;
     }
 
     private float distance(
