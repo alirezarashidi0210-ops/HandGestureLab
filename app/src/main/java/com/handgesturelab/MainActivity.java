@@ -32,6 +32,9 @@ import com.google.mediapipe.tasks.vision.core.RunningMode;
 import com.google.mediapipe.tasks.vision.handlandmarker.HandLandmarker;
 import com.google.mediapipe.tasks.vision.handlandmarker.HandLandmarkerResult;
 import java.nio.ByteBuffer;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
@@ -44,14 +47,9 @@ public class MainActivity extends AppCompatActivity {
     private HandLandmarker landmarker;
     private ExecutorService cameraExecutor;
 
-    private boolean lastFound = false;
-    private boolean lastRingFound = false;
-    private boolean hasReportedDetectionState = false;
-    private volatile boolean detectSilverRingForStatus = false;
-    // Once a real ring is detected, keep the session unlocked even if it leaves the frame.
-    private boolean ringUnlocked = false;
     private boolean keepScreenAwake = false;
-    private boolean penWasDrawing = false;
+    private boolean fistsArmed = false;
+    private boolean rectangleVisible = false;
     private volatile boolean frontCamera = false;
     private ProcessCameraProvider cameraProvider;
     private Preview cameraPreview;
@@ -159,7 +157,7 @@ public class MainActivity extends AppCompatActivity {
                 HandLandmarker.HandLandmarkerOptions gpuOptions = HandLandmarker.HandLandmarkerOptions.builder()
                         .setBaseOptions(gpuBase)
                         .setRunningMode(RunningMode.VIDEO)
-                        .setNumHands(1)
+                        .setNumHands(2)
                         .build();
                 landmarker = HandLandmarker.createFromOptions(this, gpuOptions);
             } catch (Exception gpuError) {
@@ -212,7 +210,6 @@ public class MainActivity extends AppCompatActivity {
                 : CameraSelector.DEFAULT_BACK_CAMERA;
         cameraProvider.bindToLifecycle(this, selector, cameraPreview, cameraAnalysis);
         overlay.clear();
-        penWasDrawing = false;
     }
 
     private void switchCamera() {
@@ -249,43 +246,43 @@ public class MainActivity extends AppCompatActivity {
             MPImage mpImage = new BitmapImageBuilder(bitmap).build();
             long timestamp = SystemClock.elapsedRealtime();
             HandLandmarkerResult result = landmarker.detectForVideo(mpImage, timestamp);
-            boolean found = !result.landmarks().isEmpty();
+            List<List<com.google.mediapipe.tasks.components.containers.NormalizedLandmark>> detectedHands =
+                    result.landmarks();
+            boolean found = detectedHands.size() >= 2;
 
             if (found) {
-                float[] points = new float[42];
-                for (int i = 0; i < 21; i++) {
-                    points[i * 2] = frontCamera ? 1f - result.landmarks().get(0).get(i).x() : result.landmarks().get(0).get(i).x();
-                    points[i * 2 + 1] = result.landmarks().get(0).get(i).y();
+                ArrayList<List<com.google.mediapipe.tasks.components.containers.NormalizedLandmark>> hands =
+                        new ArrayList<>(detectedHands);
+                Collections.sort(hands, (a, b) -> {
+                    float ax = (a.get(4).x() + a.get(8).x()) * 0.5f;
+                    float bx = (b.get(4).x() + b.get(8).x()) * 0.5f;
+                    if (frontCamera) { ax = 1f - ax; bx = 1f - bx; }
+                    return Float.compare(ax, bx);
+                });
+
+                float[] points = new float[84];
+                for (int h = 0; h < 2; h++) {
+                    List<com.google.mediapipe.tasks.components.containers.NormalizedLandmark> lm = hands.get(h);
+                    for (int i = 0; i < 21; i++) {
+                        float x = lm.get(i).x();
+                        points[h * 42 + i * 2] = frontCamera ? 1f - x : x;
+                        points[h * 42 + i * 2 + 1] = lm.get(i).y();
+                    }
                 }
-                if (!ringUnlocked && detectSilverRing(bitmap, result.landmarks().get(0))) {
-                    ringUnlocked = true;
+
+                boolean bothFists = isFist(hands.get(0)) && isFist(hands.get(1));
+                boolean bothOpen = isOpenHand(hands.get(0)) && isOpenHand(hands.get(1));
+                if (bothFists) {
+                    fistsArmed = true;
+                } else if (fistsArmed && bothOpen) {
+                    rectangleVisible = !rectangleVisible;
+                    fistsArmed = false;
                 }
-                detectSilverRingForStatus = ringUnlocked;
-                if (ringUnlocked) {
-                    overlay.setPoints(points, bitmap.getWidth(), bitmap.getHeight());
-                    handlePenGesture(result.landmarks().get(0), bitmap.getWidth(), bitmap.getHeight(), frontCamera);
-                } else {
-                    penWasDrawing = false;
-                    overlay.clear();
-                }
+
+                overlay.setPoints(points, bitmap.getWidth(), bitmap.getHeight(), rectangleVisible);
             } else {
-                // Do not relock when the hand or ring temporarily disappears.
-                detectSilverRingForStatus = ringUnlocked;
-                penWasDrawing = false;
+                fistsArmed = false;
                 overlay.clear();
-            }
-
-            boolean ringFoundNow = detectSilverRingForStatus;
-            boolean stateChanged = !hasReportedDetectionState || found != lastFound || ringFoundNow != lastRingFound;
-
-            if (stateChanged) {
-                final boolean detectedNow = found;
-                runOnUiThread(() -> statusText.setText(detectSilverRingForStatus
-                        ? (detectedNow ? "انگشتر تأیید شد؛ تشخیص انگشت‌ها فعال است" : "انگشتر تأیید شد؛ دست را نشان بده")
-                        : "انگشتر شناسایی نشد"));
-                lastFound = found;
-                lastRingFound = ringFoundNow;
-                hasReportedDetectionState = true;
             }
         } catch (Exception e) {
             runOnUiThread(() -> statusText.setText("خطا در پردازش تصویر."));
@@ -296,123 +293,36 @@ public class MainActivity extends AppCompatActivity {
     }
 
 
-    // Start with a thumb/index pinch; keep drawing despite movement of the other fingers.
-    // Fully separating thumb and index clears the whole canvas.
-    private void handlePenGesture(
-            java.util.List<com.google.mediapipe.tasks.components.containers.NormalizedLandmark> lm,
-            int imageWidth, int imageHeight, boolean mirrorX) {
-        if (lm == null || lm.size() < 21) return;
-
-        float palmScale = distance(lm, 0, 9);
-        if (palmScale < 0.001f) return;
-
-        float pinchRatio = distance(lm, 4, 8) / palmScale;
-        // Three raised fingers are required only to START drawing.
-        // Once drawing has started, lowering them must not interrupt the stroke.
-        boolean threeFingersUp =
-                distance(lm, 0, 12) > distance(lm, 0, 10) * 1.12f &&
-                distance(lm, 0, 16) > distance(lm, 0, 14) * 1.12f &&
-                distance(lm, 0, 20) > distance(lm, 0, 18) * 1.12f;
-
-        // Keep a dead zone between pinch and full release to prevent flicker.
-        boolean pinched = pinchRatio < 0.34f;
-        boolean fullySeparated = pinchRatio > 0.78f;
-
-        if ((pinched && threeFingersUp) || (penWasDrawing && !fullySeparated)) {
-            float x = lm.get(8).x();
-            float y = lm.get(8).y();
-            if (mirrorX) x = 1f - x;
-            overlay.addPenPoint(x, y, imageWidth, imageHeight, !penWasDrawing);
-            penWasDrawing = true;
-        } else if (penWasDrawing && fullySeparated) {
-            overlay.clearInk();
-            penWasDrawing = false;
+    // Toggle the rectangle only after the two-hand fist -> open-hand sequence.
+    private boolean isFist(
+            List<com.google.mediapipe.tasks.components.containers.NormalizedLandmark> lm) {
+        if (lm == null || lm.size() < 21) return false;
+        int[][] fingers = {{8, 6}, {12, 10}, {16, 14}, {20, 18}};
+        int curled = 0;
+        for (int[] finger : fingers) {
+            if (distance(lm, 0, finger[0]) < distance(lm, 0, finger[1]) * 1.08f) curled++;
         }
+        boolean thumbFolded = distance(lm, 4, 5) < distance(lm, 3, 5) * 1.35f;
+        return curled >= 3 && thumbFolded;
+    }
+
+    private boolean isOpenHand(
+            List<com.google.mediapipe.tasks.components.containers.NormalizedLandmark> lm) {
+        if (lm == null || lm.size() < 21) return false;
+        int[][] fingers = {{8, 6}, {12, 10}, {16, 14}, {20, 18}};
+        int extended = 0;
+        for (int[] finger : fingers) {
+            if (distance(lm, 0, finger[0]) > distance(lm, 0, finger[1]) * 1.12f) extended++;
+        }
+        return extended >= 3 && distance(lm, 4, 0) > distance(lm, 3, 0) * 1.05f;
     }
 
     private float distance(
-            java.util.List<com.google.mediapipe.tasks.components.containers.NormalizedLandmark> lm,
+            List<com.google.mediapipe.tasks.components.containers.NormalizedLandmark> lm,
             int a, int b) {
         float dx = lm.get(a).x() - lm.get(b).x();
         float dy = lm.get(a).y() - lm.get(b).y();
         return (float) Math.sqrt(dx * dx + dy * dy);
-    }
-
-    // Detect the ring finger's gray metallic band using neutral color and a local band pattern,
-    // not a bright specular reflection.
-    private boolean detectSilverRing(Bitmap bitmap, java.util.List<com.google.mediapipe.tasks.components.containers.NormalizedLandmark> landmarks) {
-        if (bitmap == null || landmarks == null || landmarks.size() < 18) return false;
-
-        float x1 = landmarks.get(13).x() * bitmap.getWidth();
-        float y1 = landmarks.get(13).y() * bitmap.getHeight();
-        float x2 = landmarks.get(14).x() * bitmap.getWidth();
-        float y2 = landmarks.get(14).y() * bitmap.getHeight();
-
-        float dx = x2 - x1;
-        float dy = y2 - y1;
-        float length = (float) Math.hypot(dx, dy);
-        if (length < 16f) return false;
-
-        float x17 = landmarks.get(17).x() * bitmap.getWidth();
-        float y17 = landmarks.get(17).y() * bitmap.getHeight();
-        float spacing = (float) Math.hypot(x1 - x17, y1 - y17);
-        float fingerWidth = Math.max(7f, Math.min(spacing * 0.52f, length * 0.55f));
-
-        float nx = -dy / length;
-        float ny = dx / length;
-        final int sections = 31;
-        final int acrossSamples = 13;
-        float[] metalCoverage = new float[sections];
-
-        for (int section = 0; section < sections; section++) {
-            // Search the proximal part of the ring finger, where a ring normally sits.
-            float t = 0.16f + section * 0.022f;
-            float cx = x1 + dx * t;
-            float cy = y1 + dy * t;
-            int metalCount = 0;
-            int valid = 0;
-
-            for (int across = 0; across < acrossSamples; across++) {
-                float side = (across - 6) / 6f;
-                int px = Math.round(cx + nx * fingerWidth * 0.46f * side);
-                int py = Math.round(cy + ny * fingerWidth * 0.46f * side);
-                if (px < 0 || py < 0 || px >= bitmap.getWidth() || py >= bitmap.getHeight()) continue;
-
-                int pixel = bitmap.getPixel(px, py);
-                int red = android.graphics.Color.red(pixel);
-                int green = android.graphics.Color.green(pixel);
-                int blue = android.graphics.Color.blue(pixel);
-                int max = Math.max(red, Math.max(green, blue));
-                int min = Math.min(red, Math.min(green, blue));
-                int brightness = (red + green + blue) / 3;
-
-                valid++;
-                // Gray/silver metal can be dark or moderately bright; ignore white glare.
-                if (brightness >= 48 && brightness <= 205 && (max - min) <= 48) {
-                    metalCount++;
-                }
-            }
-
-            if (valid < 10) continue;
-            metalCoverage[section] = metalCount / (float) valid;
-        }
-
-        // A ring should create a compact cross-finger strip of neutral gray pixels,
-        // with noticeably less gray coverage immediately before and after the strip.
-        int bestRun = 0;
-        int run = 0;
-        for (int i = 3; i < sections - 3; i++) {
-            float adjacent = (metalCoverage[i - 3] + metalCoverage[i + 3]) * 0.5f;
-            boolean metalBand = metalCoverage[i] >= 0.52f
-                    && metalCoverage[i] >= adjacent + 0.18f;
-            if (metalBand) {
-                run++;
-                bestRun = Math.max(bestRun, run);
-            } else {
-                run = 0;
-            }
-        }
-        return bestRun >= 2;
     }
 
     @Override protected void onDestroy() {
