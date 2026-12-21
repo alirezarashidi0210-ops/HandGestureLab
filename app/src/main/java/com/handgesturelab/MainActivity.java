@@ -59,43 +59,25 @@ public class MainActivity extends AppCompatActivity {
     }
 
     private void buildScreen() {
-        LinearLayout root = new LinearLayout(this);
-        root.setOrientation(LinearLayout.VERTICAL);
-        root.setBackgroundColor(Color.rgb(12, 16, 25));
-        root.setPadding(16, 16, 16, 16);
-
-        TextView heading = new TextView(this);
-        heading.setText("HandGestureLab");
-        heading.setTextColor(Color.WHITE);
-        heading.setTextSize(24);
-        heading.setGravity(Gravity.CENTER);
-        root.addView(heading, new LinearLayout.LayoutParams(-1, 52));
+        // Keep status updates available internally, but show no text over or below the camera.
+        statusText = new TextView(this);
 
         FrameHolder holder = new FrameHolder(this);
         previewView = new PreviewView(this);
-        previewView.setScaleType(PreviewView.ScaleType.FIT_CENTER);
+        previewView.setScaleType(PreviewView.ScaleType.FILL_CENTER);
         holder.addView(previewView, new ViewGroup.LayoutParams(-1, -1));
+
         overlay = new HandOverlay(this);
         holder.addView(overlay, new ViewGroup.LayoutParams(-1, -1));
-        LinearLayout.LayoutParams cameraParams = new LinearLayout.LayoutParams(-1, 0, 1f);
-        cameraParams.topMargin = 12;
-        cameraParams.bottomMargin = 12;
-        root.addView(holder, cameraParams);
 
-        statusText = new TextView(this);
-        statusText.setText("در انتظار دوربین...");
-        statusText.setTextColor(Color.WHITE);
-        statusText.setTextSize(18);
-        statusText.setGravity(Gravity.CENTER);
-        root.addView(statusText, new LinearLayout.LayoutParams(-1, 48));
-
-        TextView note = new TextView(this);
-        note.setText("کف دست را روبه‌روی دوربین و کامل داخل کادر نگه دار.");
-        note.setTextColor(0xFFB8C5D8);
-        note.setTextSize(13);
-        note.setGravity(Gravity.CENTER);
-        root.addView(note, new LinearLayout.LayoutParams(-1, 42));
-        setContentView(root);
+        setContentView(holder);
+        getWindow().getDecorView().setSystemUiVisibility(
+                android.view.View.SYSTEM_UI_FLAG_FULLSCREEN
+                | android.view.View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
+                | android.view.View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
+                | android.view.View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
+                | android.view.View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
+                | android.view.View.SYSTEM_UI_FLAG_LAYOUT_STABLE);
     }
 
     private static class FrameHolder extends android.widget.FrameLayout {
