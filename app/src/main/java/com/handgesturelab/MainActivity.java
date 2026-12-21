@@ -331,7 +331,8 @@ public class MainActivity extends AppCompatActivity {
         return (float) Math.sqrt(dx * dx + dy * dy);
     }
 
-    // Detect a narrow reflective band on the ring finger, not just generally bright skin.
+    // Detect the ring finger's gray metallic band using neutral color and a local band pattern,
+    // not a bright specular reflection.
     private boolean detectSilverRing(Bitmap bitmap, java.util.List<com.google.mediapipe.tasks.components.containers.NormalizedLandmark> landmarks) {
         if (bitmap == null || landmarks == null || landmarks.size() < 18) return false;
 
@@ -342,7 +343,7 @@ public class MainActivity extends AppCompatActivity {
 
         float dx = x2 - x1;
         float dy = y2 - y1;
-        float length = (float) Math.sqrt(dx * dx + dy * dy);
+        float length = (float) Math.hypot(dx, dy);
         if (length < 16f) return false;
 
         float x17 = landmarks.get(17).x() * bitmap.getWidth();
@@ -354,22 +355,20 @@ public class MainActivity extends AppCompatActivity {
         float ny = dx / length;
         final int sections = 31;
         final int acrossSamples = 13;
-        float[] lineBrightness = new float[sections];
-        boolean[] brightMetalBand = new boolean[sections];
+        float[] metalCoverage = new float[sections];
 
         for (int section = 0; section < sections; section++) {
-            float t = 0.18f + section * 0.021f;
+            // Search the proximal part of the ring finger, where a ring normally sits.
+            float t = 0.16f + section * 0.022f;
             float cx = x1 + dx * t;
             float cy = y1 + dy * t;
-            int silverCount = 0;
-            int silverBrightness = 0;
-            int totalBrightness = 0;
+            int metalCount = 0;
             int valid = 0;
 
             for (int across = 0; across < acrossSamples; across++) {
                 float side = (across - 6) / 6f;
-                int px = Math.round(cx + nx * fingerWidth * 0.48f * side);
-                int py = Math.round(cy + ny * fingerWidth * 0.48f * side);
+                int px = Math.round(cx + nx * fingerWidth * 0.46f * side);
+                int py = Math.round(cy + ny * fingerWidth * 0.46f * side);
                 if (px < 0 || py < 0 || px >= bitmap.getWidth() || py >= bitmap.getHeight()) continue;
 
                 int pixel = bitmap.getPixel(px, py);
@@ -380,29 +379,26 @@ public class MainActivity extends AppCompatActivity {
                 int min = Math.min(red, Math.min(green, blue));
                 int brightness = (red + green + blue) / 3;
 
-                totalBrightness += brightness;
                 valid++;
-                if (min >= 165 && max >= 185 && (max - min) <= 42) {
-                    silverCount++;
-                    silverBrightness += brightness;
+                // Gray/silver metal can be dark or moderately bright; ignore white glare.
+                if (brightness >= 48 && brightness <= 205 && (max - min) <= 48) {
+                    metalCount++;
                 }
             }
 
-            if (valid < 11) continue;
-            lineBrightness[section] = totalBrightness / (float) valid;
-            float averageSilver = silverCount == 0 ? 0f : silverBrightness / (float) silverCount;
-
-            // Require a substantial neutral-silver strip across the finger.
-            brightMetalBand[section] = silverCount >= 8 && averageSilver >= 185f;
+            if (valid < 10) continue;
+            metalCoverage[section] = metalCount / (float) valid;
         }
 
-        // A real ring should form a narrow bright band with darker skin immediately beside it.
+        // A ring should create a compact cross-finger strip of neutral gray pixels,
+        // with noticeably less gray coverage immediately before and after the strip.
         int bestRun = 0;
         int run = 0;
         for (int i = 3; i < sections - 3; i++) {
-            float adjacentBrightness = (lineBrightness[i - 3] + lineBrightness[i + 3]) * 0.5f;
-            boolean hasLocalContrast = lineBrightness[i] >= adjacentBrightness + 12f;
-            if (brightMetalBand[i] && hasLocalContrast) {
+            float adjacent = (metalCoverage[i - 3] + metalCoverage[i + 3]) * 0.5f;
+            boolean metalBand = metalCoverage[i] >= 0.52f
+                    && metalCoverage[i] >= adjacent + 0.18f;
+            if (metalBand) {
                 run++;
                 bestRun = Math.max(bestRun, run);
             } else {
