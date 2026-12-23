@@ -88,12 +88,21 @@ public class MainActivity extends AppCompatActivity {
         statusText = new TextView(this);
 
         FrameHolder holder = new FrameHolder(this);
+        holder.setBackgroundColor(Color.BLACK);
+
+        // Keep the actual camera viewport at 4:3, centered on screen.
+        AspectFrame cameraFrame = new AspectFrame(this);
+        cameraFrame.setBackgroundColor(Color.BLACK);
+        android.widget.FrameLayout.LayoutParams cameraFrameParams =
+                new android.widget.FrameLayout.LayoutParams(-1, -1, Gravity.CENTER);
+        holder.addView(cameraFrame, cameraFrameParams);
+
         previewView = new PreviewView(this);
         previewView.setScaleType(PreviewView.ScaleType.FILL_CENTER);
-        holder.addView(previewView, new ViewGroup.LayoutParams(-1, -1));
+        cameraFrame.addView(previewView, new ViewGroup.LayoutParams(-1, -1));
 
         overlay = new HandOverlay(this);
-        holder.addView(overlay, new ViewGroup.LayoutParams(-1, -1));
+        cameraFrame.addView(overlay, new ViewGroup.LayoutParams(-1, -1));
         swipeDetector = new GestureDetector(this, new GestureDetector.SimpleOnGestureListener() {
             @Override public boolean onDown(MotionEvent event) { return true; }
             @Override public boolean onFling(MotionEvent start, MotionEvent end, float velocityX, float velocityY) {
@@ -197,6 +206,26 @@ public class MainActivity extends AppCompatActivity {
 
     private static class FrameHolder extends android.widget.FrameLayout {
         FrameHolder(android.content.Context c) { super(c); }
+    }
+
+    // Measures the camera viewport to an exact 4:3 ratio and centers it.
+    private static class AspectFrame extends android.widget.FrameLayout {
+        AspectFrame(android.content.Context c) { super(c); }
+
+        @Override protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
+            int availableWidth = MeasureSpec.getSize(widthMeasureSpec);
+            int availableHeight = MeasureSpec.getSize(heightMeasureSpec);
+            int width = Math.min(availableWidth, availableHeight * 4 / 3);
+            int height = width * 3 / 4;
+            if (height > availableHeight) {
+                height = availableHeight;
+                width = height * 4 / 3;
+            }
+            int exactWidth = MeasureSpec.makeMeasureSpec(width, MeasureSpec.EXACTLY);
+            int exactHeight = MeasureSpec.makeMeasureSpec(height, MeasureSpec.EXACTLY);
+            super.onMeasure(exactWidth, exactHeight);
+            setMeasuredDimension(width, height);
+        }
     }
 
     @Override public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] results) {
