@@ -3,7 +3,6 @@ package com.handgesturelab;
 import android.Manifest;
 import android.content.pm.PackageManager;
 import android.graphics.Bitmap;
-import android.graphics.Matrix;
 import android.os.Bundle;
 import android.os.SystemClock;
 import android.util.Size;
@@ -29,6 +28,7 @@ import com.google.mediapipe.framework.image.MPImage;
 import com.google.mediapipe.tasks.core.BaseOptions;
 import com.google.mediapipe.tasks.core.Delegate;
 import com.google.mediapipe.tasks.vision.core.RunningMode;
+import com.google.mediapipe.tasks.vision.core.ImageProcessingOptions;
 import com.google.mediapipe.tasks.vision.handlandmarker.HandLandmarker;
 import com.google.mediapipe.tasks.vision.handlandmarker.HandLandmarkerResult;
 import java.nio.ByteBuffer;
@@ -46,6 +46,10 @@ public class MainActivity extends AppCompatActivity {
     private TextView statusText;
     private HandLandmarker landmarker;
     private ExecutorService cameraExecutor;
+    // Reuse one camera-frame bitmap instead of allocating and recycling it on every frame.
+    private Bitmap reusableBitmap;
+    private int cachedRotationDegrees = -1;
+    private ImageProcessingOptions cachedImageOptions;
 
     private boolean keepScreenAwake = false;
     private boolean fistsArmed = false;
@@ -240,28 +244,34 @@ public class MainActivity extends AppCompatActivity {
     }
 
     private void analyze(ImageProxy image) {
-        Bitmap bitmap = null;
         try {
             int width = image.getWidth();
             int height = image.getHeight();
             ByteBuffer buffer = image.getPlanes()[0].getBuffer();
             buffer.rewind();
 
-            bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888);
-            bitmap.copyPixelsFromBuffer(buffer);
+            // Reuse the same pixel buffer between frames; recreate it only if camera dimensions change.
+            if (reusableBitmap == null || reusableBitmap.isRecycled()
+                    || reusableBitmap.getWidth() != width || reusableBitmap.getHeight() != height) {
+                if (reusableBitmap != null && !reusableBitmap.isRecycled()) reusableBitmap.recycle();
+                reusableBitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888);
+            }
+            reusableBitmap.copyPixelsFromBuffer(buffer);
 
+            // Let MediaPipe handle rotation internally, avoiding a second full-frame bitmap copy.
             int rotation = image.getImageInfo().getRotationDegrees();
-            if (rotation != 0) {
-                Matrix matrix = new Matrix();
-                matrix.postRotate(rotation);
-                Bitmap rotated = Bitmap.createBitmap(bitmap, 0, 0, width, height, matrix, true);
-                bitmap.recycle();
-                bitmap = rotated;
+            if (cachedImageOptions == null || cachedRotationDegrees != rotation) {
+                cachedImageOptions = ImageProcessingOptions.builder()
+                        .setRotationDegrees(rotation)
+                        .build();
+                cachedRotationDegrees = rotation;
             }
 
-            MPImage mpImage = new BitmapImageBuilder(bitmap).build();
+            MPImage mpImage = new BitmapImageBuilder(reusableBitmap).build();
             long timestamp = SystemClock.elapsedRealtime();
-            HandLandmarkerResult result = landmarker.detectForVideo(mpImage, timestamp);
+            HandLandmarkerResult result = landmarker.detectForVideo(mpImage, cachedImageOptions, timestamp);
+            int processedWidth = (rotation == 90 || rotation == 270) ? height : width;
+            int processedHeight = (rotation == 90 || rotation == 270) ? width : height;
             List<List<com.google.mediapipe.tasks.components.containers.NormalizedLandmark>> detectedHands =
                     result.landmarks();
             boolean found = detectedHands.size() >= 2;
@@ -310,7 +320,7 @@ public class MainActivity extends AppCompatActivity {
                     }
                 }
 
-                overlay.setPoints(points, bitmap.getWidth(), bitmap.getHeight(), rectangleVisible);
+                overlay.setPoints(points, processedWidth, processedHeight, rectangleVisible);
             } else {
                 fistsArmed = false;
                 fistStableFrames = 0;
@@ -320,7 +330,6 @@ public class MainActivity extends AppCompatActivity {
         } catch (Exception e) {
             runOnUiThread(() -> statusText.setText("خطا در پردازش تصویر."));
         } finally {
-            if (bitmap != null && !bitmap.isRecycled()) bitmap.recycle();
             image.close();
         }
     }
@@ -368,5 +377,9 @@ public class MainActivity extends AppCompatActivity {
         super.onDestroy();
         if (cameraExecutor != null) cameraExecutor.shutdown();
         if (landmarker != null) landmarker.close();
+        if (reusableBitmap != null && !reusableBitmap.isRecycled()) {
+            reusableBitmap.recycle();
+            reusableBitmap = null;
+        }
     }
 }
