@@ -10,6 +10,9 @@ final class ClaheFilter {
     private static final int TILES_X = 8;
     private static final int TILES_Y = 6;
     private static final float CLIP_LIMIT = 2.0f;
+    // The analyzer is single-threaded, so these work buffers can safely be reused each frame.
+    private static final int[][][] LUT = new int[TILES_Y][TILES_X][256];
+    private static final int[] HISTOGRAM = new int[256];
 
     private ClaheFilter() { }
 
@@ -23,14 +26,15 @@ final class ClaheFilter {
 
         bitmap.getPixels(pixels, 0, width, 0, 0, width, height);
 
-        int[][][] lut = new int[TILES_Y][TILES_X][256];
+        int[][][] lut = LUT;
+        int[] hist = HISTOGRAM;
         for (int ty = 0; ty < TILES_Y; ty++) {
             int top = ty * height / TILES_Y;
             int bottom = (ty + 1) * height / TILES_Y;
             for (int tx = 0; tx < TILES_X; tx++) {
                 int left = tx * width / TILES_X;
                 int right = (tx + 1) * width / TILES_X;
-                int[] hist = new int[256];
+                java.util.Arrays.fill(hist, 0);
                 int tilePixels = (right - left) * (bottom - top);
 
                 for (int y = top; y < bottom; y++) {
