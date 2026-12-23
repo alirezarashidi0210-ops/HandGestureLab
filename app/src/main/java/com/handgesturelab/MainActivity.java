@@ -386,18 +386,19 @@ public class MainActivity extends AppCompatActivity {
 
             boolean found = detectedHands.size() >= 2;
 
-            if (found) {
+            if (!detectedHands.isEmpty()) {
                 ArrayList<List<com.google.mediapipe.tasks.components.containers.NormalizedLandmark>> hands =
                         new ArrayList<>(detectedHands);
-                Collections.sort(hands, (a, b) -> {
-                    float ax = (a.get(4).x() + a.get(8).x()) * 0.5f;
-                    float bx = (b.get(4).x() + b.get(8).x()) * 0.5f;
-                    if (frontCamera) { ax = 1f - ax; bx = 1f - bx; }
-                    return Float.compare(ax, bx);
+                Collections.sort(hands, (left, right) -> {
+                    float lx = (left.get(4).x() + left.get(8).x()) * 0.5f;
+                    float rx = (right.get(4).x() + right.get(8).x()) * 0.5f;
+                    if (frontCamera) { lx = 1f - lx; rx = 1f - rx; }
+                    return Float.compare(lx, rx);
                 });
 
-                float[] points = new float[84];
-                for (int h = 0; h < 2; h++) {
+                int visibleHands = Math.min(2, hands.size());
+                float[] points = new float[visibleHands * 42];
+                for (int h = 0; h < visibleHands; h++) {
                     List<com.google.mediapipe.tasks.components.containers.NormalizedLandmark> lm = hands.get(h);
                     for (int i = 0; i < 21; i++) {
                         float x = lm.get(i).x();
@@ -406,28 +407,35 @@ public class MainActivity extends AppCompatActivity {
                     }
                 }
 
-                boolean bothFists = isFist(hands.get(0)) && isFist(hands.get(1));
-                boolean bothOpen = isOpenHand(hands.get(0)) && isOpenHand(hands.get(1));
+                if (found) {
+                    boolean bothFists = isFist(hands.get(0)) && isFist(hands.get(1));
+                    boolean bothOpen = isOpenHand(hands.get(0)) && isOpenHand(hands.get(1));
 
-                // Require a stable pose across several frames to prevent accidental toggles.
-                if (bothFists) {
-                    fistStableFrames++;
-                    openStableFrames = 0;
-                    if (fistStableFrames >= GESTURE_STABLE_FRAMES) {
-                        fistsArmed = true;
-                    }
-                } else {
-                    fistStableFrames = 0;
-                    if (fistsArmed && bothOpen) {
-                        openStableFrames++;
-                        if (openStableFrames >= GESTURE_STABLE_FRAMES) {
-                            rectangleVisible = !rectangleVisible;
-                            fistsArmed = false;
-                            openStableFrames = 0;
+                    // Rectangle gesture remains exclusive to two detected hands.
+                    if (bothFists) {
+                        fistStableFrames++;
+                        openStableFrames = 0;
+                        if (fistStableFrames >= GESTURE_STABLE_FRAMES) {
+                            fistsArmed = true;
                         }
                     } else {
-                        openStableFrames = 0;
+                        fistStableFrames = 0;
+                        if (fistsArmed && bothOpen) {
+                            openStableFrames++;
+                            if (openStableFrames >= GESTURE_STABLE_FRAMES) {
+                                rectangleVisible = !rectangleVisible;
+                                fistsArmed = false;
+                                openStableFrames = 0;
+                            }
+                        } else {
+                            openStableFrames = 0;
+                        }
                     }
+                } else {
+                    fistsArmed = false;
+                    fistStableFrames = 0;
+                    openStableFrames = 0;
+                    rectangleVisible = false;
                 }
 
                 overlay.setPoints(points, processedWidth, processedHeight, rectangleVisible);
