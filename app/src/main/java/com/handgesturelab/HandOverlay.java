@@ -101,7 +101,7 @@ public class HandOverlay extends View {
             long elapsed = SystemClock.uptimeMillis() - animationStart;
             float progress = Math.min(1f, elapsed / (float) ANIMATION_DURATION_MS);
 
-            float scale = Math.min(getWidth() / (float) sourceWidth,
+            float scale = Math.max(getWidth() / (float) sourceWidth,
                                    getHeight() / (float) sourceHeight);
             float offsetX = (getWidth() - sourceWidth * scale) * 0.5f;
             float offsetY = (getHeight() - sourceHeight * scale) * 0.5f;
