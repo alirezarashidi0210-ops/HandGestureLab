@@ -162,6 +162,8 @@ public class MainActivity extends AppCompatActivity {
         android.widget.FrameLayout.LayoutParams gateParams =
                 new android.widget.FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM);
         gateParams.setMargins(dp(14), 0, dp(14), dp(18));
+        // Keep the ring precheck logic, but do not display its text panel.
+        gatePanel.setVisibility(android.view.View.GONE);
         holder.addView(gatePanel, gateParams);
 
         keepScreenAwake = getPreferences(MODE_PRIVATE).getBoolean("keep_screen_awake", false);
