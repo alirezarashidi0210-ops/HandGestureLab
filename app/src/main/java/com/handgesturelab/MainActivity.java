@@ -46,7 +46,6 @@ public class MainActivity extends AppCompatActivity {
     private ExecutorService cameraExecutor;
     // Reuse one camera-frame bitmap instead of allocating and recycling it on every frame.
     private Bitmap reusableBitmap;
-    private int[] clahePixels;
     private int cachedRotationDegrees = -1;
     private ImageProcessingOptions cachedImageOptions;
 
@@ -286,13 +285,6 @@ public class MainActivity extends AppCompatActivity {
             }
             reusableBitmap.copyPixelsFromBuffer(buffer);
 
-            // Enhance local luminance only on the analysis bitmap. The visible camera preview is untouched.
-            int pixelCount = width * height;
-            if (clahePixels == null || clahePixels.length != pixelCount) {
-                clahePixels = new int[pixelCount];
-            }
-            ClaheFilter.apply(reusableBitmap, clahePixels);
-
             // Let MediaPipe handle rotation internally, avoiding a second full-frame bitmap copy.
             int rotation = image.getImageInfo().getRotationDegrees();
             if (cachedImageOptions == null || cachedRotationDegrees != rotation) {
@@ -425,6 +417,5 @@ public class MainActivity extends AppCompatActivity {
             reusableBitmap.recycle();
             reusableBitmap = null;
         }
-        clahePixels = null;
     }
 }
