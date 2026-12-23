@@ -8,6 +8,8 @@ import android.os.SystemClock;
 import android.util.Size;
 import android.widget.TextView;
 import android.widget.LinearLayout;
+import android.widget.Button;
+import android.graphics.drawable.GradientDrawable;
 import android.view.Gravity;
 import android.view.GestureDetector;
 import android.view.MotionEvent;
@@ -44,6 +46,11 @@ public class MainActivity extends AppCompatActivity {
     private PreviewView previewView;
     private HandOverlay overlay;
     private TextView statusText;
+    private LinearLayout gatePanel;
+    private TextView gateStatusText;
+    private Button gateButton;
+    private volatile boolean precheckComplete = false;
+    private boolean gateHandSeen = false;
     private HandLandmarker landmarker;
     private ExecutorService cameraExecutor;
     // Reuse one camera-frame bitmap instead of allocating and recycling it on every frame.
@@ -101,6 +108,61 @@ public class MainActivity extends AppCompatActivity {
             swipeDetector.onTouchEvent(event);
             return true;
         });
+
+        // Initial hand-and-ring confirmation gate. The hand detector enables the
+        // button; the user visually confirms the silver ring before the scan begins.
+        gatePanel = new LinearLayout(this);
+        gatePanel.setOrientation(LinearLayout.VERTICAL);
+        gatePanel.setPadding(dp(22), dp(20), dp(22), dp(20));
+        GradientDrawable gateBackground = new GradientDrawable();
+        gateBackground.setColor(0xEE171522);
+        gateBackground.setCornerRadius(dp(22));
+        gatePanel.setBackground(gateBackground);
+
+        TextView gateTitle = new TextView(this);
+        gateTitle.setText("بررسی دست و انگشتر");
+        gateTitle.setTextColor(Color.WHITE);
+        gateTitle.setTextSize(21);
+        gateTitle.setGravity(Gravity.CENTER);
+        gatePanel.addView(gateTitle, new LinearLayout.LayoutParams(-1, -2));
+
+        TextView gateDescription = new TextView(this);
+        gateDescription.setText("دست راستت را جلوی دوربین بگیر؛ انگشتر نقره‌ای باید در انگشت حلقه، کنار انگشت کوچک باشد. بعد از بررسی، شروع اسکن را بزن.");
+        gateDescription.setTextColor(0xFFE0DDEB);
+        gateDescription.setTextSize(14);
+        gateDescription.setGravity(Gravity.CENTER);
+        LinearLayout.LayoutParams descriptionParams = new LinearLayout.LayoutParams(-1, -2);
+        descriptionParams.topMargin = dp(10);
+        gatePanel.addView(gateDescription, descriptionParams);
+
+        gateStatusText = new TextView(this);
+        gateStatusText.setText("در انتظار تشخیص دست...");
+        gateStatusText.setTextColor(0xFFFFD66B);
+        gateStatusText.setTextSize(14);
+        gateStatusText.setGravity(Gravity.CENTER);
+        LinearLayout.LayoutParams statusParams = new LinearLayout.LayoutParams(-1, -2);
+        statusParams.topMargin = dp(12);
+        gatePanel.addView(gateStatusText, statusParams);
+
+        gateButton = new Button(this);
+        gateButton.setText("انگشتر بررسی شد؛ شروع اسکن");
+        gateButton.setEnabled(false);
+        gateButton.setOnClickListener(v -> {
+            precheckComplete = true;
+            gatePanel.setVisibility(android.view.View.GONE);
+            fistsArmed = false;
+            fistStableFrames = 0;
+            openStableFrames = 0;
+            rectangleVisible = false;
+        });
+        LinearLayout.LayoutParams buttonParams = new LinearLayout.LayoutParams(-1, -2);
+        buttonParams.topMargin = dp(12);
+        gatePanel.addView(gateButton, buttonParams);
+
+        android.widget.FrameLayout.LayoutParams gateParams =
+                new android.widget.FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM);
+        gateParams.setMargins(dp(14), 0, dp(14), dp(18));
+        holder.addView(gatePanel, gateParams);
 
         keepScreenAwake = getPreferences(MODE_PRIVATE).getBoolean("keep_screen_awake", false);
         if (keepScreenAwake) {
@@ -282,6 +344,26 @@ public class MainActivity extends AppCompatActivity {
             int processedHeight = (rotation == 90 || rotation == 270) ? width : height;
             List<List<com.google.mediapipe.tasks.components.containers.NormalizedLandmark>> detectedHands =
                     result.landmarks();
+
+            boolean anyHandDetected = !detectedHands.isEmpty();
+            if (anyHandDetected != gateHandSeen) {
+                gateHandSeen = anyHandDetected;
+                runOnUiThread(() -> {
+                    if (!precheckComplete && gateStatusText != null && gateButton != null) {
+                        gateStatusText.setText(anyHandDetected
+                                ? "دست شناسایی شد؛ محل انگشتر را بررسی کن."
+                                : "دست راست را داخل کادر دوربین قرار بده.");
+                        gateButton.setEnabled(anyHandDetected);
+                    }
+                });
+            }
+
+            // Do not start the two-hand scan workflow until the user confirms the ring.
+            if (!precheckComplete) {
+                overlay.clear();
+                return;
+            }
+
             boolean found = detectedHands.size() >= 2;
 
             if (found) {
