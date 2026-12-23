@@ -75,7 +75,7 @@ public class MainActivity extends AppCompatActivity {
 
         FrameHolder holder = new FrameHolder(this);
         previewView = new PreviewView(this);
-        previewView.setScaleType(PreviewView.ScaleType.FIT_CENTER);
+        previewView.setScaleType(PreviewView.ScaleType.FILL_CENTER);
         holder.addView(previewView, new ViewGroup.LayoutParams(-1, -1));
 
         overlay = new HandOverlay(this);
@@ -171,7 +171,7 @@ public class MainActivity extends AppCompatActivity {
                 HandLandmarker.HandLandmarkerOptions cpuOptions = HandLandmarker.HandLandmarkerOptions.builder()
                         .setBaseOptions(cpuBase)
                         .setRunningMode(RunningMode.VIDEO)
-                        .setNumHands(1)
+                        .setNumHands(2)
                         .build();
                 landmarker = HandLandmarker.createFromOptions(this, cpuOptions);
             }
