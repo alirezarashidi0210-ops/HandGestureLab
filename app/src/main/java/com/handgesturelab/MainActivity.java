@@ -46,9 +46,9 @@ public class MainActivity extends AppCompatActivity {
     private ExecutorService cameraExecutor;
     // Reuse one camera-frame bitmap instead of allocating and recycling it on every frame.
     private Bitmap reusableBitmap;
-    private volatile boolean precheckComplete = false;
-    private int ringStableFrames = 0;
-    private static final int RING_STABLE_FRAMES = 5;
+    private volatile boolean scanStarted = false;
+    private int thumbsUpStableFrames = 0;
+    private static final int THUMBS_UP_STABLE_FRAMES = 5;
     private int cachedRotationDegrees = -1;
     private ImageProcessingOptions cachedImageOptions;
 
@@ -305,29 +305,28 @@ public class MainActivity extends AppCompatActivity {
             List<List<com.google.mediapipe.tasks.components.containers.NormalizedLandmark>> detectedHands =
                     result.landmarks();
 
-            // First confirm the silver ring on the physical right ring finger.
-            // Use the unfiltered camera bitmap for color analysis; CLAHE starts afterward.
-            if (!precheckComplete) {
-                boolean ringFound = false;
-                for (int h = 0; h < detectedHands.size(); h++) {
-                    if (isPhysicalRightHand(result, h)
-                            && detectSilverRing(reusableBitmap, detectedHands.get(h), rotation)) {
-                        ringFound = true;
+            // Start scanning after a stable thumbs-up gesture.
+            if (!scanStarted) {
+                boolean thumbsUpFound = false;
+                for (List<com.google.mediapipe.tasks.components.containers.NormalizedLandmark> hand
+                        : detectedHands) {
+                    if (isThumbsUp(hand)) {
+                        thumbsUpFound = true;
                         break;
                     }
                 }
-                ringStableFrames = ringFound ? ringStableFrames + 1 : 0;
-                if (ringStableFrames < RING_STABLE_FRAMES) {
-                    runOnUiThread(() -> statusText.setText(
-                            "انگشتر نقره‌ای دست راست را داخل کادر بگیر."));
+                thumbsUpStableFrames = thumbsUpFound ? thumbsUpStableFrames + 1 : 0;
+                if (thumbsUpStableFrames < THUMBS_UP_STABLE_FRAMES) {
+                    runOnUiThread(() -> statusText.setText("برای شروع اسکن، علامت لایک را نشان بده."));
                     overlay.clear();
                     return;
                 }
-                precheckComplete = true;
+                scanStarted = true;
                 fistsArmed = false;
                 fistStableFrames = 0;
                 openStableFrames = 0;
                 rectangleVisible = false;
+                runOnUiThread(() -> statusText.setText("اسکن شروع شد."));
             }
 
             boolean found = detectedHands.size() >= 2;
@@ -400,73 +399,21 @@ public class MainActivity extends AppCompatActivity {
     }
 
 
-    // CameraX analysis frames are unmirrored, so MediaPipe's "Left" label
-    // corresponds to the user's physical right hand.
-    private boolean isPhysicalRightHand(HandLandmarkerResult result, int handIndex) {
-        try {
-            List<List<com.google.mediapipe.tasks.components.containers.Category>> labels =
-                    result.handedness();
-            if (labels == null || handIndex >= labels.size() || labels.get(handIndex).isEmpty()) return false;
-            return "Left".equalsIgnoreCase(labels.get(handIndex).get(0).categoryName());
-        } catch (Exception ignored) {
-            return false;
-        }
-    }
+    // A thumbs-up is recognized when the thumb is extended and all four
+    // other fingers are folded. The gesture must remain stable for five frames.
+    private boolean isThumbsUp(
+            List<com.google.mediapipe.tasks.components.containers.NormalizedLandmark> lm) {
+        if (lm == null || lm.size() < 21) return false;
 
-    // Silver-colored pixels around the ring-finger segment (landmarks 13-14).
-    // Thresholds are deliberately a little more permissive than the previous version.
-    private boolean detectSilverRing(
-            Bitmap bitmap,
-            List<com.google.mediapipe.tasks.components.containers.NormalizedLandmark> lm,
-            int rotation) {
-        if (bitmap == null || lm == null || lm.size() < 21) return false;
-        float[] p13 = mapToBitmap(lm.get(13).x(), lm.get(13).y(), rotation,
-                bitmap.getWidth(), bitmap.getHeight());
-        float[] p14 = mapToBitmap(lm.get(14).x(), lm.get(14).y(), rotation,
-                bitmap.getWidth(), bitmap.getHeight());
-        float[] p17 = mapToBitmap(lm.get(17).x(), lm.get(17).y(), rotation,
-                bitmap.getWidth(), bitmap.getHeight());
-
-        float dx = p14[0] - p13[0], dy = p14[1] - p13[1];
-        float length = (float) Math.sqrt(dx * dx + dy * dy);
-        float wx = p17[0] - p13[0], wy = p17[1] - p13[1];
-        float fingerWidth = (float) Math.sqrt(wx * wx + wy * wy);
-        if (length < 6f || fingerWidth < 2.5f) return false;
-
-        float ux = dx / length, uy = dy / length;
-        float cx = p13[0] + dx * 0.38f, cy = p13[1] + dy * 0.38f;
-        float halfLength = length * 0.20f, halfWidth = fingerWidth * 0.36f;
-        int left = Math.max(0, (int) Math.floor(cx - halfLength - halfWidth));
-        int right = Math.min(bitmap.getWidth() - 1, (int) Math.ceil(cx + halfLength + halfWidth));
-        int top = Math.max(0, (int) Math.floor(cy - halfLength - halfWidth));
-        int bottom = Math.min(bitmap.getHeight() - 1, (int) Math.ceil(cy + halfLength + halfWidth));
-
-        int examined = 0, silverLike = 0;
-        for (int y = top; y <= bottom; y++) {
-            for (int x = left; x <= right; x++) {
-                float rx = x - cx, ry = y - cy;
-                float along = rx * ux + ry * uy;
-                float across = -rx * uy + ry * ux;
-                if (Math.abs(along) > halfLength || Math.abs(across) > halfWidth) continue;
-                int color = bitmap.getPixel(x, y);
-                int red = Color.red(color), green = Color.green(color), blue = Color.blue(color);
-                int brightest = Math.max(red, Math.max(green, blue));
-                int darkest = Math.min(red, Math.min(green, blue));
-                examined++;
-                if (darkest >= 70 && brightest >= 125
-                        && brightest - darkest <= 60
-                        && (red + green + blue) / 3 >= 115) silverLike++;
+        int[][] fingers = {{8, 6}, {12, 10}, {16, 14}, {20, 18}};
+        for (int[] finger : fingers) {
+            if (distance(lm, 0, finger[0]) >= distance(lm, 0, finger[1]) * 0.98f) {
+                return false;
             }
         }
-        return examined >= 8 && silverLike >= 3
-                && silverLike / (float) examined >= 0.06f;
-    }
 
-    private float[] mapToBitmap(float nx, float ny, int rotation, int width, int height) {
-        if (rotation == 90) return new float[]{ny * width, (1f - nx) * height};
-        if (rotation == 180) return new float[]{(1f - nx) * width, (1f - ny) * height};
-        if (rotation == 270) return new float[]{(1f - ny) * width, nx * height};
-        return new float[]{nx * width, ny * height};
+        return distance(lm, 4, 0) > distance(lm, 3, 0) * 1.18f
+                && distance(lm, 4, 5) > distance(lm, 3, 5) * 1.10f;
     }
 
     // Convert MediaPipe's camera-buffer coordinates into the rotated portrait preview.
