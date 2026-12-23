@@ -7,9 +7,6 @@ import android.os.Bundle;
 import android.os.SystemClock;
 import android.util.Size;
 import android.widget.TextView;
-import android.widget.LinearLayout;
-import android.widget.Button;
-import android.graphics.drawable.GradientDrawable;
 import android.view.Gravity;
 import android.view.GestureDetector;
 import android.view.MotionEvent;
@@ -40,19 +37,11 @@ import java.util.List;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
-// Rebuild after restoring the previous silver-ring detection thresholds.
 public class MainActivity extends AppCompatActivity {
     private static final int CAMERA_REQUEST = 7;
     private PreviewView previewView;
     private HandOverlay overlay;
     private TextView statusText;
-    private LinearLayout gatePanel;
-    private TextView gateStatusText;
-    private Button gateButton;
-    private volatile boolean precheckComplete = false;
-    private boolean gateHandSeen = false;
-    private int ringStableFrames = 0;
-    private String lastGateMessage = "";
     private HandLandmarker landmarker;
     private ExecutorService cameraExecutor;
     // Reuse one camera-frame bitmap instead of allocating and recycling it on every frame.
@@ -119,52 +108,6 @@ public class MainActivity extends AppCompatActivity {
             swipeDetector.onTouchEvent(event);
             return true;
         });
-
-        // Initial hand-and-ring confirmation gate. The hand detector enables the
-        // button; the user visually confirms the silver ring before the scan begins.
-        gatePanel = new LinearLayout(this);
-        gatePanel.setOrientation(LinearLayout.VERTICAL);
-        gatePanel.setPadding(dp(22), dp(20), dp(22), dp(20));
-        GradientDrawable gateBackground = new GradientDrawable();
-        gateBackground.setColor(0xEE171522);
-        gateBackground.setCornerRadius(dp(22));
-        gatePanel.setBackground(gateBackground);
-
-        TextView gateTitle = new TextView(this);
-        gateTitle.setText("بررسی دست و انگشتر");
-        gateTitle.setTextColor(Color.WHITE);
-        gateTitle.setTextSize(21);
-        gateTitle.setGravity(Gravity.CENTER);
-        gatePanel.addView(gateTitle, new LinearLayout.LayoutParams(-1, -2));
-
-        TextView gateDescription = new TextView(this);
-        gateDescription.setText("دست راستت را جلوی دوربین بگیر؛ انگشتر نقره‌ای باید در انگشت حلقه، کنار انگشت کوچک باشد. بعد از بررسی، شروع اسکن را بزن.");
-        gateDescription.setTextColor(0xFFE0DDEB);
-        gateDescription.setTextSize(14);
-        gateDescription.setGravity(Gravity.CENTER);
-        LinearLayout.LayoutParams descriptionParams = new LinearLayout.LayoutParams(-1, -2);
-        descriptionParams.topMargin = dp(10);
-        gatePanel.addView(gateDescription, descriptionParams);
-
-        gateStatusText = new TextView(this);
-        gateStatusText.setText("دست راست و انگشتر نقره‌ای را روبه‌روی دوربین بگیر...");
-        gateStatusText.setTextColor(0xFFFFD66B);
-        gateStatusText.setTextSize(14);
-        gateStatusText.setGravity(Gravity.CENTER);
-        LinearLayout.LayoutParams statusParams = new LinearLayout.LayoutParams(-1, -2);
-        statusParams.topMargin = dp(12);
-        gatePanel.addView(gateStatusText, statusParams);
-
-        // The scan starts automatically after a stable silver-ring detection.
-        gateButton = new Button(this);
-        gateButton.setVisibility(android.view.View.GONE);
-
-        android.widget.FrameLayout.LayoutParams gateParams =
-                new android.widget.FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM);
-        gateParams.setMargins(dp(14), 0, dp(14), dp(18));
-        // Keep the ring precheck logic, but do not display its text panel.
-        gatePanel.setVisibility(android.view.View.GONE);
-        holder.addView(gatePanel, gateParams);
 
         keepScreenAwake = getPreferences(MODE_PRIVATE).getBoolean("keep_screen_awake", false);
         if (keepScreenAwake) {
@@ -348,12 +291,7 @@ public class MainActivity extends AppCompatActivity {
             if (clahePixels == null || clahePixels.length != pixelCount) {
                 clahePixels = new int[pixelCount];
             }
-            // Keep original camera colors during silver-ring precheck; CLAHE can alter
-            // the brightness and color balance used by the ring heuristic.
-            // Enable CLAHE only after the ring has been confirmed.
-            if (precheckComplete) {
-                ClaheFilter.apply(reusableBitmap, clahePixels);
-            }
+            ClaheFilter.apply(reusableBitmap, clahePixels);
 
             // Let MediaPipe handle rotation internally, avoiding a second full-frame bitmap copy.
             int rotation = image.getImageInfo().getRotationDegrees();
@@ -371,54 +309,6 @@ public class MainActivity extends AppCompatActivity {
             int processedHeight = (rotation == 90 || rotation == 270) ? width : height;
             List<List<com.google.mediapipe.tasks.components.containers.NormalizedLandmark>> detectedHands =
                     result.landmarks();
-
-            boolean anyHandDetected = !detectedHands.isEmpty();
-            boolean silverRingFound = false;
-            if (!precheckComplete) {
-                for (int h = 0; h < detectedHands.size(); h++) {
-                    if (isPhysicalRightHand(result, h)
-                            && detectSilverRing(reusableBitmap, detectedHands.get(h), rotation)) {
-                        silverRingFound = true;
-                        break;
-                    }
-                }
-
-                if (silverRingFound) ringStableFrames++;
-                else ringStableFrames = 0;
-
-                String gateMessage;
-                if (!anyHandDetected) {
-                    gateMessage = "دست راست را داخل کادر دوربین قرار بده.";
-                } else if (silverRingFound) {
-                    gateMessage = "انگشتر نقره‌ای تشخیص داده شد؛ ثابت نگه دار...";
-                } else {
-                    gateMessage = "دست راست را نشان بده و انگشتر را در دید دوربین قرار بده.";
-                }
-
-                if (!gateMessage.equals(lastGateMessage)) {
-                    lastGateMessage = gateMessage;
-                    runOnUiThread(() -> {
-                        if (!precheckComplete && gateStatusText != null) {
-                            gateStatusText.setText(gateMessage);
-                        }
-                    });
-                }
-
-                // Ten consecutive frames reduce accidental starts from reflections.
-                if (ringStableFrames >= 10) {
-                    precheckComplete = true;
-                    runOnUiThread(() -> {
-                        if (gatePanel != null) gatePanel.setVisibility(android.view.View.GONE);
-                    });
-                    fistsArmed = false;
-                    fistStableFrames = 0;
-                    openStableFrames = 0;
-                    rectangleVisible = false;
-                } else {
-                    overlay.clear();
-                    return;
-                }
-            }
 
             boolean found = detectedHands.size() >= 2;
 
@@ -488,88 +378,6 @@ public class MainActivity extends AppCompatActivity {
         }
     }
 
-
-    // MediaPipe handedness assumes mirrored input. CameraX analysis frames are
-    // unmirrored, so invert its label to identify the user's physical right hand.
-    private boolean isPhysicalRightHand(HandLandmarkerResult result, int handIndex) {
-        try {
-            List<List<com.google.mediapipe.tasks.components.containers.Category>> labels =
-                    result.handedness();
-            if (labels == null || handIndex >= labels.size() || labels.get(handIndex).isEmpty()) return false;
-            String label = labels.get(handIndex).get(0).categoryName();
-            return "Left".equalsIgnoreCase(label);
-        } catch (Exception ignored) {
-            return false;
-        }
-    }
-
-    // Silver-ring visual heuristic on the proximal ring-finger segment (landmarks 13-14).
-    private boolean detectSilverRing(
-            Bitmap bitmap,
-            List<com.google.mediapipe.tasks.components.containers.NormalizedLandmark> lm,
-            int rotation) {
-        if (bitmap == null || lm == null || lm.size() < 21) return false;
-
-        float[] p13 = mapToBitmap(lm.get(13).x(), lm.get(13).y(), rotation,
-                bitmap.getWidth(), bitmap.getHeight());
-        float[] p14 = mapToBitmap(lm.get(14).x(), lm.get(14).y(), rotation,
-                bitmap.getWidth(), bitmap.getHeight());
-        float[] p17 = mapToBitmap(lm.get(17).x(), lm.get(17).y(), rotation,
-                bitmap.getWidth(), bitmap.getHeight());
-
-        float dx = p14[0] - p13[0];
-        float dy = p14[1] - p13[1];
-        float length = (float) Math.sqrt(dx * dx + dy * dy);
-        float wx = p17[0] - p13[0];
-        float wy = p17[1] - p13[1];
-        float fingerWidth = (float) Math.sqrt(wx * wx + wy * wy);
-        if (length < 7f || fingerWidth < 3f) return false;
-
-        float ux = dx / length;
-        float uy = dy / length;
-        float cx = p13[0] + dx * 0.38f;
-        float cy = p13[1] + dy * 0.38f;
-        float halfLength = length * 0.16f;
-        float halfWidth = fingerWidth * 0.30f;
-
-        int left = Math.max(0, (int) Math.floor(cx - halfLength - halfWidth));
-        int right = Math.min(bitmap.getWidth() - 1, (int) Math.ceil(cx + halfLength + halfWidth));
-        int top = Math.max(0, (int) Math.floor(cy - halfLength - halfWidth));
-        int bottom = Math.min(bitmap.getHeight() - 1, (int) Math.ceil(cy + halfLength + halfWidth));
-
-        int examined = 0;
-        int silverLike = 0;
-        for (int y = top; y <= bottom; y++) {
-            for (int x = left; x <= right; x++) {
-                float rx = x - cx;
-                float ry = y - cy;
-                float along = rx * ux + ry * uy;
-                float across = -rx * uy + ry * ux;
-                if (Math.abs(along) > halfLength || Math.abs(across) > halfWidth) continue;
-
-                int color = bitmap.getPixel(x, y);
-                int red = Color.red(color);
-                int green = Color.green(color);
-                int blue = Color.blue(color);
-                int brightest = Math.max(red, Math.max(green, blue));
-                int darkest = Math.min(red, Math.min(green, blue));
-                examined++;
-                if (darkest >= 85 && brightest >= 135
-                        && brightest - darkest <= 48
-                        && (red + green + blue) / 3 >= 125) silverLike++;
-            }
-        }
-        return examined >= 12 && silverLike >= 4
-                && silverLike / (float) examined >= 0.09f;
-    }
-
-    // Convert rotated MediaPipe coordinates to the original CameraX bitmap.
-    private float[] mapToBitmap(float nx, float ny, int rotation, int width, int height) {
-        if (rotation == 90) return new float[]{ny * width, (1f - nx) * height};
-        if (rotation == 180) return new float[]{(1f - nx) * width, (1f - ny) * height};
-        if (rotation == 270) return new float[]{(1f - ny) * width, nx * height};
-        return new float[]{nx * width, ny * height};
-    }
 
     // Toggle the rectangle only after the two-hand fist -> open-hand sequence.
     private boolean isFist(
