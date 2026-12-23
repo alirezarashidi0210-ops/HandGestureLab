@@ -46,7 +46,6 @@ public class MainActivity extends AppCompatActivity {
     private ExecutorService cameraExecutor;
     // Reuse one camera-frame bitmap instead of allocating and recycling it on every frame.
     private Bitmap reusableBitmap;
-    private int[] clahePixels;
     private volatile boolean precheckComplete = false;
     private int ringStableFrames = 0;
     private static final int RING_STABLE_FRAMES = 5;
@@ -330,13 +329,6 @@ public class MainActivity extends AppCompatActivity {
                 openStableFrames = 0;
                 rectangleVisible = false;
             }
-
-            // CLAHE enhances local contrast for hand tracking, without changing visible preview.
-            int pixelCount = width * height;
-            if (clahePixels == null || clahePixels.length != pixelCount) {
-                clahePixels = new int[pixelCount];
-            }
-            ClaheFilter.apply(reusableBitmap, clahePixels);
 
             boolean found = detectedHands.size() >= 2;
 
