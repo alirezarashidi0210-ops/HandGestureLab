@@ -18,6 +18,7 @@ public class HandOverlay extends View {
     private final float[] filtered = new float[84];
     private boolean filterInitialized = false;
     private boolean hasPoints = false;
+    private int handCount = 0;
     private boolean rectangleVisible = false;
     private long animationStart = 0L;
     private int sourceWidth = 0;
@@ -48,7 +49,10 @@ public class HandOverlay extends View {
     }
 
     public void setPoints(float[] newPoints, int imageWidth, int imageHeight, boolean showRectangle) {
-        if (newPoints == null || newPoints.length != 84 || imageWidth <= 0 || imageHeight <= 0) return;
+        if (newPoints == null || (newPoints.length != 42 && newPoints.length != 84) || imageWidth <= 0 || imageHeight <= 0) return;
+        int newHandCount = newPoints.length / 42;
+        float[] expandedPoints = new float[84];
+        System.arraycopy(newPoints, 0, expandedPoints, 0, newPoints.length);
         synchronized (lock) {
             long now = SystemClock.uptimeMillis();
             float progress = Math.min(1f, (now - animationStart) / (float) ANIMATION_DURATION_MS);
@@ -57,8 +61,8 @@ public class HandOverlay extends View {
                     from[i] = from[i] + (target[i] - from[i]) * progress;
                 }
             } else {
-                System.arraycopy(newPoints, 0, from, 0, 84);
-                System.arraycopy(newPoints, 0, filtered, 0, 84);
+                System.arraycopy(expandedPoints, 0, from, 0, 84);
+                System.arraycopy(expandedPoints, 0, filtered, 0, 84);
                 filterInitialized = true;
                 hasPoints = true;
             }
@@ -69,7 +73,7 @@ public class HandOverlay extends View {
                 filterInitialized = true;
             } else {
                 for (int i = 0; i < 84; i++) {
-                    float delta = newPoints[i] - filtered[i];
+                    float delta = expandedPoints[i] - filtered[i];
                     float magnitude = Math.abs(delta);
                     if (magnitude < 0.0022f) continue;
                     float alpha = magnitude > 0.025f ? 0.72f : 0.28f;
@@ -77,6 +81,8 @@ public class HandOverlay extends View {
                 }
             }
             System.arraycopy(filtered, 0, target, 0, 84);
+            handCount = newHandCount;
+            if (handCount == 1) rectangleVisible = false;
             sourceWidth = imageWidth;
             sourceHeight = imageHeight;
             rectangleVisible = showRectangle;
@@ -88,6 +94,7 @@ public class HandOverlay extends View {
     public void clear() {
         synchronized (lock) {
             hasPoints = false;
+            handCount = 0;
             filterInitialized = false;
             rectangleVisible = false;
         }
@@ -107,7 +114,7 @@ public class HandOverlay extends View {
             float offsetY = (getHeight() - sourceHeight * scale) * 0.5f;
 
             // Draw both 21-point hand skeletons.
-            for (int hand = 0; hand < 2; hand++) {
+            for (int hand = 0; hand < handCount; hand++) {
                 int base = hand * 42;
                 for (int[] link : LINKS) {
                     int a = base + link[0] * 2;
@@ -126,7 +133,7 @@ public class HandOverlay extends View {
             }
 
             // The four corners follow the thumb and index fingertips of both hands.
-            if (rectangleVisible) {
+            if (rectangleVisible && handCount == 2) {
                 int[] anchors = {8, 16, 58, 50};
                 Path path = new Path();
                 for (int i = 0; i < anchors.length; i++) {
