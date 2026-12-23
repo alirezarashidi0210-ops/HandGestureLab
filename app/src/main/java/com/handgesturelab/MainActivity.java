@@ -308,8 +308,8 @@ public class MainActivity extends AppCompatActivity {
                 ArrayList<List<com.google.mediapipe.tasks.components.containers.NormalizedLandmark>> hands =
                         new ArrayList<>(detectedHands);
                 Collections.sort(hands, (left, right) -> {
-                    float lx = (left.get(4).x() + left.get(8).x()) * 0.5f;
-                    float rx = (right.get(4).x() + right.get(8).x()) * 0.5f;
+                    float lx = (mappedX(left.get(4), rotation) + mappedX(left.get(8), rotation)) * 0.5f;
+                    float rx = (mappedX(right.get(4), rotation) + mappedX(right.get(8), rotation)) * 0.5f;
                     if (frontCamera) { lx = 1f - lx; rx = 1f - rx; }
                     return Float.compare(lx, rx);
                 });
@@ -319,9 +319,10 @@ public class MainActivity extends AppCompatActivity {
                 for (int h = 0; h < visibleHands; h++) {
                     List<com.google.mediapipe.tasks.components.containers.NormalizedLandmark> lm = hands.get(h);
                     for (int i = 0; i < 21; i++) {
-                        float x = lm.get(i).x();
+                        float x = mappedX(lm.get(i), rotation);
+                        float y = mappedY(lm.get(i), rotation);
                         points[h * 42 + i * 2] = frontCamera ? 1f - x : x;
-                        points[h * 42 + i * 2 + 1] = lm.get(i).y();
+                        points[h * 42 + i * 2 + 1] = y;
                     }
                 }
 
@@ -370,6 +371,23 @@ public class MainActivity extends AppCompatActivity {
         }
     }
 
+
+    // Convert MediaPipe's camera-buffer coordinates into the rotated portrait preview.
+    private float mappedX(com.google.mediapipe.tasks.components.containers.NormalizedLandmark lm,
+                          int rotation) {
+        if (rotation == 90) return 1f - lm.y();
+        if (rotation == 180) return 1f - lm.x();
+        if (rotation == 270) return lm.y();
+        return lm.x();
+    }
+
+    private float mappedY(com.google.mediapipe.tasks.components.containers.NormalizedLandmark lm,
+                          int rotation) {
+        if (rotation == 90) return lm.x();
+        if (rotation == 180) return 1f - lm.y();
+        if (rotation == 270) return 1f - lm.x();
+        return lm.y();
+    }
 
     // Toggle the rectangle only after the two-hand fist -> open-hand sequence.
     private boolean isFist(
