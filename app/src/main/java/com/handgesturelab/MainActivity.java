@@ -348,7 +348,12 @@ public class MainActivity extends AppCompatActivity {
             if (clahePixels == null || clahePixels.length != pixelCount) {
                 clahePixels = new int[pixelCount];
             }
-            ClaheFilter.apply(reusableBitmap, clahePixels);
+            // Keep original camera colors during silver-ring precheck; CLAHE can alter
+            // the brightness and color balance used by the ring heuristic.
+            // Enable CLAHE only after the ring has been confirmed.
+            if (precheckComplete) {
+                ClaheFilter.apply(reusableBitmap, clahePixels);
+            }
 
             // Let MediaPipe handle rotation internally, avoiding a second full-frame bitmap copy.
             int rotation = image.getImageInfo().getRotationDegrees();
