@@ -90,7 +90,7 @@ public class MainActivity extends AppCompatActivity {
         FrameHolder holder = new FrameHolder(this);
         holder.setBackgroundColor(Color.BLACK);
 
-        // Keep the actual camera viewport at 4:3, centered on screen.
+        // Keep the actual camera viewport at portrait 3:4, centered on screen.
         AspectFrame cameraFrame = new AspectFrame(this);
         cameraFrame.setBackgroundColor(Color.BLACK);
         android.widget.FrameLayout.LayoutParams cameraFrameParams =
@@ -210,18 +210,18 @@ public class MainActivity extends AppCompatActivity {
         FrameHolder(android.content.Context c) { super(c); }
     }
 
-    // Measures the camera viewport to an exact 4:3 ratio and centers it.
+    // Measures the camera viewport to an exact portrait 3:4 ratio and centers it.
     private static class AspectFrame extends android.widget.FrameLayout {
         AspectFrame(android.content.Context c) { super(c); }
 
         @Override protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
             int availableWidth = MeasureSpec.getSize(widthMeasureSpec);
             int availableHeight = MeasureSpec.getSize(heightMeasureSpec);
-            int width = Math.min(availableWidth, availableHeight * 4 / 3);
-            int height = width * 3 / 4;
+            int width = Math.min(availableWidth, availableHeight * 3 / 4);
+            int height = width * 4 / 3;
             if (height > availableHeight) {
                 height = availableHeight;
-                width = height * 4 / 3;
+                width = height * 3 / 4;
             }
             int exactWidth = MeasureSpec.makeMeasureSpec(width, MeasureSpec.EXACTLY);
             int exactHeight = MeasureSpec.makeMeasureSpec(height, MeasureSpec.EXACTLY);
